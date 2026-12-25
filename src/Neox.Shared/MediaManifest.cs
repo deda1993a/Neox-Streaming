@@ -111,4 +111,23 @@ public sealed record SubtitleTrack
 
     /// <summary>WebVTT version for the browser. Null for picture subtitles, which have no text.</summary>
     public string? WebVttFile { get; init; }
+
+    /// <summary>
+    /// How the player shows the track: "text", or for the picture subtitles that it can draw,
+    /// "pgs" (Blu-ray) or "vobsub" (DVD). Null when the track is kept but can't be shown.
+    /// </summary>
+    [JsonIgnore]
+    public string? PlayerKind => WebVttFile is not null ? "text" : PictureKind(CodecName, OriginalFile);
+
+    /// <summary>The file that the player reads: the WebVTT version, or for picture subtitles the original.</summary>
+    [JsonIgnore]
+    public string? PlayerFile => PlayerKind is null ? null : WebVttFile ?? OriginalFile;
+
+    /// <summary>Which kind of picture subtitle the player can draw from a file with this codec, or null.</summary>
+    public static string? PictureKind(string codecName, string file) => codecName switch
+    {
+        "hdmv_pgs_subtitle" when file.EndsWith(".sup", StringComparison.Ordinal) => "pgs",
+        "dvd_subtitle" when file.EndsWith(".mks", StringComparison.Ordinal) => "vobsub",
+        _ => null,
+    };
 }

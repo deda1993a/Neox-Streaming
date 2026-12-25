@@ -174,12 +174,15 @@ public sealed class VideoChunker(Ffmpeg ffmpeg)
                 _ => ("mks", "copy"),
             };
             var original = $"s{number}.original.{extension}";
-            arguments.AddRange(["-map", $"0:{stream.Index}", "-c:s", codec, Path.Combine(folder, original)]);
+            arguments.AddRange(["-map", $"0:{stream.Index}", "-c:s", codec]);
+            if (extension == "mks")
+                arguments.AddRange(["-f", "matroska"]); // ffmpeg doesn't know this ending.
+            arguments.Add(Path.Combine(folder, original));
             if (isText)
                 arguments.AddRange(["-map", $"0:{stream.Index}", "-c:s", "webvtt", Path.Combine(folder, $"s{number}.vtt")]);
 
             var label = stream.Title ?? LanguageName(stream.Language) ?? $"Subtitle {number + 1}";
-            if (!isText)
+            if (!isText && SubtitleTrack.PictureKind(stream.Codec, original) is null)
                 warnings.Add($"Subtitle \"{label}\" is made of pictures ({stream.Codec}). It is kept, but the player can't show it.");
             tracks.Add(new SubtitleTrack
             {

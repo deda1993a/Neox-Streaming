@@ -13,7 +13,7 @@ public sealed record MediaEntry(int Id, string Folder, string Title, MediaManife
     /// <summary>Every file that the player may ask for.</summary>
     public IReadOnlySet<string> Files { get; } = new[] { Manifest.Video }.Cast<ChunkedTrack>().Concat(Manifest.Audio)
         .SelectMany(t => t.Segments.Select(s => s.File).Append(t.InitFile))
-        .Concat(Manifest.Subtitles.Select(s => s.WebVttFile).OfType<string>())
+        .Concat(Manifest.Subtitles.Select(s => s.PlayerFile).OfType<string>())
         .ToHashSet();
 
     /// <summary>Where each chunk sits in its track.</summary>

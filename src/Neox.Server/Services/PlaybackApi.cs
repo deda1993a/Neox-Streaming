@@ -72,8 +72,9 @@ public static class PlaybackApi
                     manifest.Video.PixelAspect, manifest.Video.DecodeTimes, manifest.Video.FirstTime,
                 },
                 Audio = manifest.Audio.Select(a => new { a.Id, a.Label, a.Language, a.Codec, a.CodecName, a.Default, a.CompatibleCopyOf }),
-                Subtitles = manifest.Subtitles.Where(s => s.WebVttFile is not null)
-                    .Select(s => new { s.Id, s.Label, s.Language, s.Default, s.Forced, Url = $"/api/media/{id}/files/{s.WebVttFile}" }),
+                // Text subtitles, and the picture subtitles of DVDs and Blu-rays, which the player draws itself.
+                Subtitles = manifest.Subtitles.Where(s => s.PlayerFile is not null)
+                    .Select(s => new { s.Id, s.Label, s.Language, s.Default, s.Forced, Kind = s.PlayerKind, Url = $"/api/media/{id}/files/{s.PlayerFile}" }),
             });
         });
 
@@ -111,7 +112,10 @@ public static class PlaybackApi
                 ahead.Watch(request, chunk.Track.Segments, chunk.Index);
             var stream = await store.OpenAsync(request, ct);
             context.Response.Headers[HeaderNames.CacheControl] = "private, max-age=600";
-            var type = file.EndsWith(".vtt") ? "text/vtt" : file.StartsWith("v/") ? "video/mp4" : "audio/mp4";
+            var type = file.EndsWith(".vtt") ? "text/vtt"
+                : file.StartsWith("v/") ? "video/mp4"
+                : media.Chunks.ContainsKey(file) || file.EndsWith(".mp4") ? "audio/mp4"
+                : "application/octet-stream";
             return Results.Stream(stream, type, enableRangeProcessing: true);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

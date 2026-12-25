@@ -1,3 +1,4 @@
+using Neox.Shared;
 using Neox.Chunker.Core;
 using Neox.Server.Streaming;
 using Neox.Tests.Support;
@@ -167,5 +168,34 @@ public class CodecStringTests
     {
         Assert.Equal("avc1.64001F", CodecString.Read(Clip.VideoInit));
         Assert.Equal("mp4a.40.2", CodecString.Read(Clip.SoundInit));
+    }
+}
+
+public class SubtitleTrackTests
+{
+    [Theory]
+    [InlineData("subrip", "s0.original.srt", "s0.vtt", "text", "s0.vtt")]
+    [InlineData("ass", "s0.original.ass", "s0.vtt", "text", "s0.vtt")]
+    [InlineData("hdmv_pgs_subtitle", "s0.original.sup", null, "pgs", "s0.original.sup")]
+    [InlineData("dvd_subtitle", "s0.original.mks", null, "vobsub", "s0.original.mks")]
+    [InlineData("dvb_subtitle", "s0.original.mks", null, null, null)]
+    [InlineData("xsub", "s0.original.mks", null, null, null)]
+    public void The_player_shows_text_and_the_pictures_of_DVDs_and_Blu_rays(string codec, string original, string? webVtt, string? kind, string? file)
+    {
+        var track = new SubtitleTrack { Id = "s0", Label = "English", CodecName = codec, OriginalFile = original, WebVttFile = webVtt };
+        Assert.Equal(kind, track.PlayerKind);
+        Assert.Equal(file, track.PlayerFile);
+    }
+
+    [Fact]
+    public void What_the_player_needs_is_worked_out_and_not_written_into_the_manifest()
+    {
+        var manifest = Seed.Manifest("Title") with
+        {
+            Subtitles = [new SubtitleTrack { Id = "s0", Label = "English", CodecName = "hdmv_pgs_subtitle", OriginalFile = "s0.original.sup" }],
+        };
+        var json = manifest.ToJson();
+        Assert.DoesNotContain("player", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("pgs", MediaManifest.Parse(json).Subtitles[0].PlayerKind);
     }
 }

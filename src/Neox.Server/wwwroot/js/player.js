@@ -1,6 +1,7 @@
 // The video player of the site. It plays chunks through hls.js, shows the full length of the title,
 // and has the same controls whether the browser or the software decoder shows the picture.
 import { SoftwareVideo, canDecode } from './softvideo.js';
+import { cueAt, parsePgs, parseVobSub } from './picture-subtitles.js';
 
 const Hls = window.Hls;
 
@@ -152,6 +153,7 @@ export class Player extends EventTarget {
     #canvas = element('canvas', { className: 'player-canvas', hidden: true });
     #picture = element('div', { className: 'player-picture' });
     #subtitleBox = element('div', { className: 'player-subtitles' });
+    #subtitlePicture = element('canvas', { className: 'player-subtitle-picture', hidden: true });
     #message = element('div', { className: 'player-message', hidden: true });
     #spinner = element('div', { className: 'player-spinner', hidden: true });
     #bigPlay = button('play', 'Play');
@@ -174,6 +176,8 @@ export class Player extends EventTarget {
     #audio = [];
     #audioId = null;
     #cues = [];
+    #pictures = null;
+    #shownPicture = null;
     #timeBase = null;
     #wantsPlay = false;
     #waiting = false;
@@ -203,6 +207,7 @@ export class Player extends EventTarget {
         else
             controls.append(this.#time, this.#seek);
         controls.append(this.#muteButton, this.#volume, this.#audioMenu, this.#subtitleMenu);
+        this.#picture.append(this.#subtitlePicture);
         if (typeof options.quickJumps === 'boolean') {
             controls.append(this.#quickButton);
             this.#setPressed(this.#quickButton, options.quickJumps);
@@ -365,6 +370,7 @@ export class Player extends EventTarget {
         this.#canvas.hidden = true;
         this.#media = null;
         this.#cues = [];
+        this.#setPictures(null);
         this.#timeBase = null;
         this.#held.clear();
         this.#waiting = false;
@@ -493,16 +499,41 @@ export class Player extends EventTarget {
         if (remember)
             track?.language ? localStorage.setItem('neox:subtitles', track.language) : localStorage.removeItem('neox:subtitles');
         this.#cues = [];
+        this.#setPictures(null);
         if (!track)
             return;
         const load = this.#loads;
         try {
             const response = await fetch(track.url);
-            if (response.ok && load === this.#loads && this.#subtitleMenu.value === id)
-                this.#cues = parseSubtitles(await response.text());
+            if (!response.ok)
+                return;
+            // Text subtitles come as WebVTT. Picture subtitles come as the file that was in the source.
+            const data = track.kind === 'text' ? await response.text() : await response.arrayBuffer();
+            if (load !== this.#loads || this.#subtitleMenu.value !== id)
+                return;
+            if (track.kind === 'text')
+                this.#cues = parseSubtitles(data);
+            else
+                this.#setPictures(track.kind === 'pgs' ? parsePgs(data) : parseVobSub(data));
         } catch {
             // The video plays on without subtitles.
         }
+    }
+
+    // Picture subtitles are placed in the frame of the disc they come from. That frame is laid over the picture,
+    // and it reaches past it where the video was cut down to the picture without its black bars.
+    #setPictures(pictures) {
+        const canvas = this.#subtitlePicture;
+        const video = this.#media?.video;
+        this.#pictures = pictures?.cues.length && pictures.width && pictures.height && video ? pictures : null;
+        this.#shownPicture = null;
+        canvas.hidden = !this.#pictures;
+        canvas.width = this.#pictures?.width ?? 0; // Setting the size also wipes the canvas.
+        canvas.height = this.#pictures?.height ?? 0;
+        if (!this.#pictures)
+            return;
+        const wide = pictures.width / video.width, high = pictures.height / video.height;
+        Object.assign(canvas.style, { width: `${wide * 100}%`, height: `${high * 100}%`, left: `${(1 - wide) * 50}%`, top: `${(1 - high) * 50}%` });
     }
 
     #showSubtitles() {
@@ -510,6 +541,17 @@ export class Player extends EventTarget {
             return;
         // Cue times count from the start of the source. The chunks add an offset, and the clock starts at a time base.
         const time = this.currentTime + (this.#timeBase ?? this.#media.timeOffset) - this.#media.timeOffset;
+        const picture = this.#pictures ? cueAt(this.#pictures.cues, time) : null;
+        if (picture !== this.#shownPicture) {
+            this.#shownPicture = picture;
+            const context = this.#subtitlePicture.getContext('2d');
+            context.clearRect(0, 0, this.#subtitlePicture.width, this.#subtitlePicture.height);
+            try {
+                picture?.draw(context);
+            } catch {
+                // A picture that can't be read is left out.
+            }
+        }
         const text = this.#cues.filter(cue => cue.start <= time && time < cue.end).map(cue => cue.text).join('\n');
         if (this.#subtitleBox.dataset.text === text)
             return;

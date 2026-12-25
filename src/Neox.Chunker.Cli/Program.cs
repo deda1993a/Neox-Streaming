@@ -23,6 +23,7 @@ for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "--help" or "-h": Console.WriteLine(Usage); return 0;
         case "--upload": upload = true; break;
         case "--no-aac": compatible = false; break;
         case "--out" or "--seconds" or "--remote" or "--client-id" or "--title" or "--series" or "--season" or "--episode" or "--year" or "--description" when i + 1 < args.Length:

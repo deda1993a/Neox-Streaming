@@ -121,6 +121,7 @@ table.log { font-size: 0.85rem; }
 .player.playing.idle { cursor: none; }
 .player-video, .player-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .player-picture { position: absolute; pointer-events: none; }
+.player-subtitle-picture { position: absolute; }
 .player-logo { position: absolute; width: 12%; max-height: 18%; object-fit: contain; margin: 3%; }
 .player-logo.topright { top: 0; right: 0; object-position: right top; }
 .player-logo.topleft { top: 0; left: 0; object-position: left top; }

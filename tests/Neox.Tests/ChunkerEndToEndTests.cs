@@ -6,7 +6,7 @@ using Neox.Tests.Support;
 
 namespace Neox.Tests;
 
-/// <summary>Two short videos made with ffmpeg, and what the chunker makes of them. Built once for all tests of the class.</summary>
+/// <summary>Three short videos made with ffmpeg, and what the chunker makes of them. Built once for all tests of the class.</summary>
 public sealed class ChunkedTitles : IAsyncLifetime
 {
     public string Folder { get; } = Path.Combine(Path.GetTempPath(), $"neox-test-{Guid.NewGuid():N}");
@@ -18,6 +18,13 @@ public sealed class ChunkedTitles : IAsyncLifetime
     /// <summary>12 seconds as on a DVD: MPEG-2 video with pixels that aren't square, and MP2 sound.</summary>
     public string DvdSource => Path.Combine(Folder, "Disc Show S02E03.vob");
     public ChunkResult Dvd { get; private set; } = null!;
+
+    /// <summary>6 seconds as ripped from a disc into Matroska: with the picture subtitles of a DVD and those of a Blu-ray.</summary>
+    public string DiscSource => Path.Combine(Folder, "Disc Film (2004).mkv");
+    public ChunkResult Disc { get; private set; } = null!;
+
+    /// <summary>The Blu-ray subtitles that went into <see cref="DiscSource"/>: boxes from second 1 to 2 and from 3 to 4.5.</summary>
+    public byte[] PictureSubtitles { get; } = PgsFile.Make(720, 576, (1, 2, 160, 480, 400, 60), (3, 4.5, 100, 40, 301, 41));
 
     public async Task InitializeAsync()
     {
@@ -42,12 +49,25 @@ public sealed class ChunkedTitles : IAsyncLifetime
             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=12",
             "-c:v", "mpeg2video", "-b:v", "3000k", "-g", "12", "-bf", "2", "-aspect", "4:3", "-pix_fmt", "yuv420p",
             "-c:a", "mp2", "-b:a", "192k", "-ac", "2", "-f", "vob", DvdSource);
+        // The first subtitle track is turned into the DVD kind by ffmpeg, the second one stays as it is.
+        var pictures = Path.Combine(Folder, "pictures.sup");
+        await File.WriteAllBytesAsync(pictures, PictureSubtitles);
+        await Tools.FfmpegAsync(
+            "-f", "lavfi", "-i", "testsrc2=size=720x576:rate=25:duration=6",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6",
+            "-fix_sub_duration", "-i", pictures, "-i", pictures,
+            "-map", "0:v", "-map", "1:a", "-map", "2:s", "-map", "3:s",
+            "-c:v", "mpeg2video", "-b:v", "3000k", "-g", "12", "-bf", "2", "-aspect", "16:9", "-pix_fmt", "yuv420p",
+            "-c:a", "mp2", "-b:a", "192k", "-ac", "2", "-c:s:0", "dvdsub", "-c:s:1", "copy",
+            "-metadata:s:s:0", "language=ger", "-metadata:s:s:1", "language=eng",
+            DiscSource);
 
         var chunker = new VideoChunker(ffmpeg);
         var options = new ChunkOptions { ChunkSeconds = 4 };
         var output = Path.Combine(Folder, "out");
         Film = await chunker.ChunkAsync(FilmSource, output, FileNameParser.Parse(FilmSource), options);
         Dvd = await chunker.ChunkAsync(DvdSource, output, FileNameParser.Parse(DvdSource), options);
+        Disc = await chunker.ChunkAsync(DiscSource, output, FileNameParser.Parse(DiscSource), options);
     }
 
     public Task DisposeAsync()
@@ -206,6 +226,35 @@ public class ChunkerEndToEndTests(ChunkedTitles titles) : IClassFixture<ChunkedT
             Assert.Contains($"{time.Groups[1].Value}.{time.Groups[2].Value} --> {time.Groups[3].Value}.{time.Groups[4].Value}", text);
         Assert.Contains("Hello there.", text);
         Assert.Contains("Árvíztűrő tükörfúrógép", text);
+    }
+
+    [FfmpegFact]
+    public async Task The_picture_subtitles_of_DVDs_and_Blu_rays_are_kept_as_they_are_for_the_player()
+    {
+        var subtitles = titles.Disc.Manifest.Subtitles;
+        Assert.Equal(["dvd_subtitle", "hdmv_pgs_subtitle"], subtitles.Select(s => s.CodecName));
+        Assert.Equal(["German", "English"], subtitles.Select(s => s.Label));
+        // The player draws both kinds itself, from the files as they were in the source.
+        Assert.Equal(["vobsub", "pgs"], subtitles.Select(s => s.PlayerKind));
+        Assert.Equal(["s0.original.mks", "s1.original.sup"], subtitles.Select(s => s.PlayerFile));
+        Assert.All(subtitles, s => Assert.Null(s.WebVttFile));
+        Assert.DoesNotContain(titles.Disc.Warnings, warning => warning.Contains("ubtitle"));
+
+        // The DVD subtitles: every packet is the source's, and the file says in which colours to draw them.
+        var dvd = Path.Combine(titles.Disc.Folder, subtitles[0].OriginalFile);
+        var packets = await Tools.PacketsAsync(titles.DiscSource, "s:0");
+        Assert.Equal(2, packets.Count);
+        Assert.Equal(packets, await Tools.PacketsAsync(dvd, "s:0"));
+        Assert.Equal(["subtitle dvd_subtitle"], await Tools.TracksAsync(dvd));
+        Assert.Contains("palette:", System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(dvd)));
+
+        // The Blu-ray subtitles: every part is the source's, byte for byte, at the same time.
+        var before = PgsFile.Segments(titles.PictureSubtitles);
+        var after = PgsFile.Segments(File.ReadAllBytes(Path.Combine(titles.Disc.Folder, subtitles[1].OriginalFile)));
+        Assert.Equal(before.Count, after.Count);
+        Assert.Equal(before.Select(s => (s.Type, Convert.ToHexString(s.Content))), after.Select(s => (s.Type, Convert.ToHexString(s.Content))));
+        var shift = await Tools.StartAsync(titles.DiscSource);
+        Assert.All(before.Zip(after), pair => Assert.Equal(pair.First.Time - shift, pair.Second.Time, 3));
     }
 
     [FfmpegFact]

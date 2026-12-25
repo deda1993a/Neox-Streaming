@@ -295,6 +295,82 @@ public class OneDrivePlaybackSiteTests(Site site) : IClassFixture<Site>
     }
 }
 
+/// <summary>What the player is told about the subtitles of a title, and which of their files it gets.</summary>
+public class SubtitleSiteTests(Site site) : IClassFixture<Site>
+{
+    private const string Folder = "disc-title-0a1b2c3d";
+
+    [DatabaseFact]
+    public async Task The_player_gets_text_subtitles_and_the_picture_subtitles_of_discs()
+    {
+        var microsoft = site.Microsoft;
+        var manifest = Seed.Manifest("Disc title") with
+        {
+            Subtitles =
+            [
+                new SubtitleTrack { Id = "s0", Label = "Hungarian", Language = "hun", CodecName = "subrip", OriginalFile = "s0.original.srt", WebVttFile = "s0.vtt" },
+                new SubtitleTrack { Id = "s1", Label = "English", Language = "eng", CodecName = "hdmv_pgs_subtitle", OriginalFile = "s1.original.sup" },
+                new SubtitleTrack { Id = "s2", Label = "German", Language = "ger", CodecName = "dvd_subtitle", OriginalFile = "s2.original.mks", Forced = true },
+                new SubtitleTrack { Id = "s3", Label = "From a TV recording", CodecName = "dvb_subtitle", OriginalFile = "s3.original.mks" },
+            ],
+        };
+        var files = Seed.Files(manifest);
+        files["s0.original.srt"] = "1\n00:00:01,000 --> 00:00:02,000\nSzia\n"u8.ToArray();
+        files["s0.vtt"] = "WEBVTT\n\n00:01.000 --> 00:02.000\nSzia\n"u8.ToArray();
+        files["s1.original.sup"] = PgsFile.Make(1920, 1080, (1, 2, 660, 900, 600, 120));
+        files["s2.original.mks"] = [0x1A, 0x45, 0xDF, 0xA3, 1, 2, 3, 4];
+        files["s3.original.mks"] = [0x1A, 0x45, 0xDF, 0xA3, 9, 9];
+        foreach (var (name, bytes) in files)
+            microsoft.Files[$"Neox/{Folder}/{name}"] = bytes;
+        var media = Seed.Media(manifest, Folder);
+        await site.Database.ChangeAsync(db => db.Media.Add(media));
+        await site.Service<SettingsStore>().SaveAsync(new StorageSettings { Kind = StorageKind.OneDrive, ClientId = FakeMicrosoft.ClientId, OneDriveFolder = "Neox" });
+        await site.Service<ITokenStore>().SaveAsync(microsoft.IssueRefreshToken(), default);
+
+        var browser = site.NewBrowser();
+        (await browser.LogInAsync("admin", Site.AdminPassword)).Dispose();
+
+        // The player is told about the tracks it can show: text, and the pictures of Blu-rays and DVDs.
+        var info = await browser.Http.GetFromJsonAsync<JsonElement>($"/api/media/{media.Id}");
+        var listed = info.GetProperty("subtitles").EnumerateArray()
+            .Select(s => $"{s.GetProperty("label").GetString()} {s.GetProperty("kind").GetString()} {s.GetProperty("url").GetString()}").ToList();
+        Assert.Equal(
+        [
+            $"Hungarian text /api/media/{media.Id}/files/s0.vtt",
+            $"English pgs /api/media/{media.Id}/files/s1.original.sup",
+            $"German vobsub /api/media/{media.Id}/files/s2.original.mks",
+        ], listed);
+        Assert.True(info.GetProperty("subtitles")[2].GetProperty("forced").GetBoolean());
+
+        // Their files arrive unchanged.
+        using (var text = await browser.Http.GetAsync($"/api/media/{media.Id}/files/s0.vtt"))
+        {
+            Assert.Equal("text/vtt", text.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(files["s0.vtt"], await text.Content.ReadAsByteArrayAsync());
+        }
+        foreach (var name in new[] { "s1.original.sup", "s2.original.mks" })
+        {
+            using var pictures = await browser.Http.GetAsync($"/api/media/{media.Id}/files/{name}");
+            Assert.Equal(HttpStatusCode.OK, pictures.StatusCode);
+            Assert.Equal("application/octet-stream", pictures.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(files[name], await pictures.Content.ReadAsByteArrayAsync());
+        }
+
+        // A file that the player has no use for is not handed out, and not fetched from OneDrive either.
+        foreach (var name in new[] { "s0.original.srt", "s3.original.mks" })
+        {
+            using var unused = await browser.Http.GetAsync($"/api/media/{media.Id}/files/{name}");
+            Assert.Equal(HttpStatusCode.NotFound, unused.StatusCode);
+        }
+        Assert.DoesNotContain(microsoft.Sent, path => path.EndsWith("s0.original.srt") || path.EndsWith("s3.original.mks"));
+
+        // Subtitle files are downloads like any other: each one is in the log.
+        await Site.UntilAsync(async () => (await site.Database.ReadAsync(db => db.Downloads.CountAsync(d => d.Error == null))) == 3, "the three subtitle files are in the download log");
+        var log = await site.Database.ReadAsync(db => db.Downloads.Select(d => d.File).ToListAsync());
+        Assert.Equal(["s0.vtt", "s1.original.sup", "s2.original.mks"], log.Order(StringComparer.Ordinal));
+    }
+}
+
 /// <summary>The stream link for outside players, from the first request to the logout.</summary>
 public class StreamLinkSiteTests(Site site) : IClassFixture<Site>
 {
