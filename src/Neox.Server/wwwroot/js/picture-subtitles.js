@@ -5,7 +5,7 @@
 // and the cues in the order they show. A cue is { start, end, draw(context) }, with times in seconds
 // from the start of the source. draw paints the cue on a 2D canvas of the frame's size.
 
-const LARGEST_SIDE = 8192;
+const LARGEST_SIDE = 4096; // No disc has pictures larger than this. It keeps a broken file from asking for a huge one.
 
 // The cue to show at a time, or null. Only one picture cue shows at a time.
 export function cueAt(cues, time) {
