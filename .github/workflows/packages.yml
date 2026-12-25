@@ -1,0 +1,119 @@
+name: Packages
+
+# Makes the ready-to-run packages, then uses them on a Windows and on a Linux machine the way
+# their START-HERE.txt says: start the server and log in, cut a video, open the window app.
+# The packages of a run can be downloaded from the run's page.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Make the packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: tools/package.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neox-server-win-x64
+          path: dist/neox-server-win-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neox-chunker-win-x64
+          path: dist/neox-chunker-win-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neox-server-linux-x64
+          path: dist/neox-server-linux-x64.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neox-chunker-linux-x64
+          path: dist/neox-chunker-linux-x64.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+
+  windows:
+    name: Use them on Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: neox-*-win-x64
+          path: packages
+          merge-multiple: true
+      - name: Start PostgreSQL and make the database as the guide says
+        shell: pwsh
+        run: |
+          # The machine comes with PostgreSQL switched off. Its user "postgres" has the password "root".
+          $service = Get-Service 'postgresql*' | Select-Object -First 1
+          $service | Set-Service -StartupType Manual
+          $service | Start-Service
+          $bin = $env:PGBIN ? $env:PGBIN : (Get-ChildItem 'C:\Program Files\PostgreSQL\*\bin' | Select-Object -Last 1).FullName
+          $env:PGPASSWORD = 'root'
+          foreach ($try in 1..30) {
+            & "$bin\pg_isready.exe" -q
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 1
+          }
+          & "$bin\psql.exe" -U postgres -v ON_ERROR_STOP=1 -c "create role neox login password 'trial-password'" -c "create database neox owner neox"
+          exit $LASTEXITCODE
+      - name: Install ffmpeg
+        run: choco install ffmpeg -y --no-progress
+      - name: Use the packages
+        shell: pwsh
+        run: ./packaging/try-packages.ps1 packages -DatabasePassword trial-password
+
+  linux:
+    name: Use them on Linux
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: neox
+          POSTGRES_PASSWORD: trial-password
+          POSTGRES_DB: neox
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: neox-*-linux-x64
+          path: packages
+          merge-multiple: true
+      - name: Install ffmpeg and a screen for the window app
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg xvfb xdotool
+      - name: Use the packages
+        run: xvfb-run -a pwsh -File packaging/try-packages.ps1 packages -DatabasePassword trial-password
