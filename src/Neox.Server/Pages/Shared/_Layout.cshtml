@@ -1,0 +1,47 @@
+@inject SettingsStore Settings
+@{
+    var channel = Settings.Get<ChannelSettings>();
+    var path = Context.Request.Path.Value ?? "/";
+    string Current(string prefix) => (prefix == "/" ? path == "/" || path.StartsWith("/watch") || path.StartsWith("/series") : path.StartsWith(prefix)) ? "current" : "";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@ViewData["Title"] · @channel.Name</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true">
+</head>
+<body>
+    <header class="top">
+        <a class="brand" href="/">@channel.Name</a>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <nav>
+                <a class="@Current("/")" href="/">Videos</a>
+                <a class="@Current("/tv")" href="/tv">TV</a>
+                <a class="@Current("/guide")" href="/guide">Guide</a>
+                @if (User.IsInRole(Accounts.AdminRole))
+                {
+                    <a class="@Current("/admin")" href="/admin">Admin</a>
+                }
+            </nav>
+            <div class="account">
+                <a class="@Current("/settings")" href="/settings">@User.Identity.Name</a>
+                <form method="post" action="/logout">
+                    @Html.AntiForgeryToken()
+                    <button class="link">Log out</button>
+                </form>
+            </div>
+        }
+    </header>
+    <main>
+        @RenderBody()
+    </main>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <script type="module" src="~/js/site.js" asp-append-version="true"></script>
+    }
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

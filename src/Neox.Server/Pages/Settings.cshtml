@@ -1,0 +1,35 @@
+@page "/settings"
+@model SettingsModel
+@{
+    ViewData["Title"] = "Settings";
+}
+<h1>Settings</h1>
+@if (Model.Message is not null)
+{
+    <p class="notice" role="status">@Model.Message</p>
+}
+<form method="post" asp-page-handler="Preferences" class="card">
+    <h2>Playback</h2>
+    <label class="check">
+        <input type="checkbox" name="quickJumps" value="true" checked="@Model.Account.QuickJumps">
+        <span>
+            Quick jumps
+            <small>The server keeps the parts of a video near where you are, and the parts you have watched, for a while. Jumping forward and back is then fast.</small>
+        </span>
+    </label>
+    <label class="check">
+        <input type="checkbox" name="showTvLogo" value="true" checked="@Model.Account.ShowTvLogo">
+        <span>Show the channel logo on TV</span>
+    </label>
+    <button>Save</button>
+</form>
+<form method="post" asp-page-handler="Password" class="card">
+    <h2>Password</h2>
+    @if (Model.PasswordError is not null)
+    {
+        <p class="error" role="alert">@Model.PasswordError</p>
+    }
+    <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>New password <input name="password" type="password" autocomplete="new-password" minlength="@Accounts.MinPasswordLength" required></label>
+    <button>Change password</button>
+</form>

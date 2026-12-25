@@ -1,0 +1,27 @@
+@{
+    Layout = "_Layout";
+    var path = Context.Request.Path.Value!.TrimEnd('/').ToLowerInvariant();
+    (string Link, string Text)[] pages =
+    [
+        ("/admin", "Overview"), ("/admin/library", "Library"), ("/admin/schedule", "TV programme"), ("/admin/channel", "Channel"),
+        ("/admin/storage", "Storage"), ("/admin/users", "Users"), ("/admin/downloads", "Download log"),
+    ];
+}
+<nav class="days">
+    @foreach (var (link, text) in pages)
+    {
+        <a class="@(path == link || (link == "/admin/library" && path == "/admin/title") ? "current" : "")" href="@link">@text</a>
+    }
+</nav>
+@if (TempData["Message"] is string message)
+{
+    <p class="notice" role="status">@message</p>
+}
+@if (TempData["Error"] is string error)
+{
+    <p class="error" role="alert">@error</p>
+}
+@RenderBody()
+@section Scripts {
+    @await RenderSectionAsync("Scripts", required: false)
+}

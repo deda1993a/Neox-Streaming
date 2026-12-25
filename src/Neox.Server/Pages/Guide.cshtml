@@ -1,0 +1,42 @@
+@page "/guide"
+@model GuideModel
+@{
+    ViewData["Title"] = "Guide";
+}
+<h1>TV guide</h1>
+<nav class="days">
+    @foreach (var day in Model.Days)
+    {
+        <a class="@(day == Model.Day ? "current" : "")" href="/guide?day=@day.ToString("yyyy-MM-dd")">
+            @(day == Model.Today ? "Today" : day.ToString("ddd d MMM"))
+        </a>
+    }
+</nav>
+@if (Model.Entries.Count == 0)
+{
+    <p class="empty">Nothing is planned for this day.</p>
+}
+else
+{
+    <ol class="guide">
+        @foreach (var entry in Model.Entries)
+        {
+            var on = entry.Airing.Start <= Model.Now && Model.Now < entry.End;
+            <li class="@(on ? "on" : entry.End <= Model.Now ? "past" : "")">
+                <time>@Model.Local(entry.Airing.Start).ToString("HH:mm")</time>
+                <span>
+                    <strong>@entry.Airing.Media.FullTitle</strong>
+                    @if (on)
+                    {
+                        <a class="live" href="/tv">On now</a>
+                    }
+                    @if (entry.Airing.IsRepeat)
+                    {
+                        <span class="tag">Repeat</span>
+                    }
+                    <span class="muted">until @Model.Local(entry.End).ToString("HH:mm")@(entry.IsCut ? ", cut short by the next programme" : "")</span>
+                </span>
+            </li>
+        }
+    </ol>
+}

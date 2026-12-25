@@ -1,0 +1,107 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Neox.Chunker"
+        x:Class="Neox.Chunker.MainWindow"
+        x:DataType="local:MainWindow"
+        Title="Neox Chunker" Width="1040" Height="740" MinWidth="860" MinHeight="600">
+  <Grid>
+    <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="16" RowSpacing="12">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Button Name="AddButton" Content="Add videos…" Click="OnAddClick" />
+        <TextBlock VerticalAlignment="Center" Opacity="0.7" TextWrapping="Wrap"
+                   Text="Or drop video files on the list. Video, sound and subtitles are copied as they are, never compressed again." />
+      </StackPanel>
+
+      <Border Grid.Row="1" Name="DropArea" BorderThickness="1" CornerRadius="6" DragDrop.AllowDrop="True"
+              Background="Transparent" BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}">
+        <Grid>
+          <TextBlock Name="EmptyText" Text="No videos yet" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.5" />
+          <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Jobs}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:Job">
+                  <Border Padding="12,10" BorderThickness="0,0,0,1"
+                          BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <Button Grid.Column="1" Content="Remove" Click="OnRemoveClick" IsEnabled="{Binding CanRemove}" />
+                      <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="280,230,90,90,90" RowDefinitions="Auto,Auto"
+                            ColumnSpacing="8" RowSpacing="2" HorizontalAlignment="Left">
+                        <TextBlock Text="Title" FontSize="12" Opacity="0.7" />
+                        <TextBlock Grid.Column="1" Text="Series (empty for a film)" FontSize="12" Opacity="0.7" />
+                        <TextBlock Grid.Column="2" Text="Season" FontSize="12" Opacity="0.7" />
+                        <TextBlock Grid.Column="3" Text="Episode" FontSize="12" Opacity="0.7" />
+                        <TextBlock Grid.Column="4" Text="Year" FontSize="12" Opacity="0.7" />
+                        <TextBox Grid.Row="1" Text="{Binding Title}" IsEnabled="{Binding CanEdit}" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Series}" IsEnabled="{Binding CanEdit}" />
+                        <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding Season}" IsEnabled="{Binding CanEdit}" />
+                        <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding Episode}" IsEnabled="{Binding CanEdit}" />
+                        <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding Year}" IsEnabled="{Binding CanEdit}" />
+                      </Grid>
+                      <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="220,*" ColumnSpacing="12">
+                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Status}" TextWrapping="Wrap" Opacity="0.85" />
+                      </Grid>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+
+      <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="24">
+        <StackPanel Spacing="8">
+          <TextBlock Text="Chunks" FontWeight="SemiBold" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Name="OutputBox" PlaceholderText="Folder for the chunks" />
+            <Button Grid.Column="1" Content="Browse…" Click="OnBrowseClick" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Chunk length in seconds" VerticalAlignment="Center" />
+            <NumericUpDown Name="SecondsBox" Minimum="2" Maximum="60" Increment="1" FormatString="0" Width="130" />
+          </StackPanel>
+          <CheckBox Name="CompatibleBox" Content="Add an AAC copy of sound that browsers can't play (AC3, DTS)" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Spacing="8">
+          <TextBlock Text="OneDrive" FontWeight="SemiBold" />
+          <CheckBox Name="UploadBox" Content="Upload to OneDrive when a video is cut" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <TextBox Name="RemoteBox" PlaceholderText="OneDrive folder" />
+            <TextBox Grid.Column="1" Name="ClientBox" PlaceholderText="Client id of your Microsoft app" />
+          </Grid>
+          <CheckBox Name="DeleteBox" Content="Delete the chunks from this computer after the upload" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Name="SignInButton" Content="Sign in to OneDrive" Click="OnSignInClick" />
+            <TextBlock Name="SignInText" VerticalAlignment="Center" Opacity="0.8" />
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+
+      <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock Name="Message" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Grid.Column="1" Name="StartButton" Content="Start" Classes="accent" MinWidth="120"
+                HorizontalContentAlignment="Center" Click="OnStartClick" />
+      </Grid>
+    </Grid>
+
+    <Border Name="CodePanel" IsVisible="False" Background="#B0000000">
+      <Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28" CornerRadius="8" MaxWidth="520"
+              Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
+        <StackPanel Spacing="14">
+          <TextBlock Text="Sign in to OneDrive" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock TextWrapping="Wrap" Text="Open the page below in a browser, enter this code and sign in with the account that holds your videos." />
+          <SelectableTextBlock Name="CodeText" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" />
+          <SelectableTextBlock Name="CodeUrl" HorizontalAlignment="Center" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+            <Button Content="Open the page" Classes="accent" Click="OnOpenPageClick" />
+            <Button Content="Copy the code" Click="OnCopyCodeClick" />
+            <Button Content="Cancel" Click="OnCancelSignInClick" />
+          </StackPanel>
+          <TextBlock Text="Waiting for you to finish in the browser…" Opacity="0.7" HorizontalAlignment="Center" />
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+</Window>

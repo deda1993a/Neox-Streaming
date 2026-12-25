@@ -1,0 +1,155 @@
+@page "/admin/schedule"
+@model Neox.Server.Pages.Admin.ScheduleModel
+@{
+    ViewData["Title"] = "TV programme";
+}
+@functions {
+    void When(string prefix)
+    {
+        <fieldset>
+            <legend>Days</legend>
+            <div class="row">
+                @foreach (var (name, i) in new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }.Select((n, i) => (n, i)))
+                {
+                    <label class="check"><input type="checkbox" name="days" value="@i" id="@prefix-day-@i"><span>@name</span></label>
+                }
+            </div>
+        </fieldset>
+        <div class="row">
+            <label>Or one date only <input type="date" name="date"></label>
+            <label>Starts at <input type="time" name="time" required></label>
+        </div>
+    }
+}
+<h1>TV programme</h1>
+<p class="muted">
+    Times are in the channel's time zone, @Model.ZoneName. A programme that is still running when the next slot starts is cut off there.
+    The <a href="/guide">guide</a> shows the result for the next seven days.
+</p>
+@if (Model.Slots.Count == 0)
+{
+    <p class="empty">There are no slots yet, so nothing is on TV.</p>
+}
+else
+{
+    <table>
+        <thead><tr><th>When</th><th>What</th><th>Next showing</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var row in Model.Slots)
+            {
+                <tr>
+                    <td>@row.When</td>
+                    <td>
+                        @row.What
+                        @if (row.Slot.Kind == SlotKind.Series && Model.Episodes.TryGetValue(row.Slot.SeriesId!.Value, out var episodes))
+                        {
+                            <form method="post" asp-page-handler="Continue" class="row">
+                                <input type="hidden" name="id" value="@row.Slot.Id">
+                                <label class="inline">
+                                    Continue with
+                                    <select name="mediaId">
+                                        @foreach (var episode in episodes)
+                                        {
+                                            <option value="@episode.Id" selected="@(episode.Id == row.NextMediaId)">S@(episode.Season.ToString("D2"))E@(episode.Episode.ToString("D2")) @episode.Title</option>
+                                        }
+                                    </select>
+                                </label>
+                                <button class="secondary">Set</button>
+                            </form>
+                        }
+                    </td>
+                    <td>@(row.Next ?? "Nothing planned")</td>
+                    <td class="actions">
+                        <form method="post" asp-page-handler="Delete" data-confirm="Delete this slot?">
+                            <input type="hidden" name="id" value="@row.Slot.Id">
+                            <button class="link">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+<details class="card" open="@(Model.Slots.Count == 0)">
+    <summary>Add a slot for a series</summary>
+    @if (Model.Episodes.Count == 0)
+    {
+        <p class="muted">The library has no series yet.</p>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Add">
+            <input type="hidden" name="kind" value="Series">
+            <p class="muted">Each showing continues with the next episode.</p>
+            <label>
+                Start with
+                <select name="startMediaId" required>
+                    @foreach (var series in Model.SeriesNames)
+                    {
+                        <optgroup label="@series.Value">
+                            @foreach (var episode in Model.Episodes[series.Key])
+                            {
+                                <option value="@episode.Id">@series.Value S@(episode.Season.ToString("D2"))E@(episode.Episode.ToString("D2")) @episode.Title</option>
+                            }
+                        </optgroup>
+                    }
+                </select>
+            </label>
+            @{ When("series"); }
+            <div class="row">
+                <label>Episodes each time <input type="number" name="episodes" min="1" max="20" value="1"></label>
+                <label class="check"><input type="checkbox" name="loop" value="true" checked><span>Start again after the last episode</span></label>
+            </div>
+            <button>Add slot</button>
+        </form>
+    }
+</details>
+<details class="card">
+    <summary>Add a slot for one title</summary>
+    @if (Model.Titles.Count == 0)
+    {
+        <p class="muted">The library is empty.</p>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Add">
+            <input type="hidden" name="kind" value="Single">
+            <label>
+                Title
+                <select name="mediaId" required>
+                    @foreach (var title in Model.Titles)
+                    {
+                        <option value="@title.Id">@title.Name</option>
+                    }
+                </select>
+            </label>
+            @{ When("single"); }
+            <button>Add slot</button>
+        </form>
+    }
+</details>
+<details class="card">
+    <summary>Add a repeat slot</summary>
+    @if (!Model.Slots.Any(s => s.Slot.Kind != SlotKind.Repeat))
+    {
+        <p class="muted">Add a slot first. A repeat shows again what that slot showed last.</p>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Add">
+            <input type="hidden" name="kind" value="Repeat">
+            <p class="muted">A repeat shows again what another slot showed last. A morning repeat of an evening series slot shows yesterday's episode, for example.</p>
+            <label>
+                Repeat of
+                <select name="repeatOfId" required>
+                    @foreach (var row in Model.Slots.Where(s => s.Slot.Kind != SlotKind.Repeat))
+                    {
+                        <option value="@row.Slot.Id">@row.What, @row.When</option>
+                    }
+                </select>
+            </label>
+            @{ When("repeat"); }
+            <button>Add slot</button>
+        </form>
+    }
+</details>

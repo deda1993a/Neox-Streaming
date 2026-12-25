@@ -1,0 +1,13 @@
+@model Neox.Server.Pages.Card
+<a class="tile" href="@Model.Link">
+    @if (Model.PosterId is { } id)
+    {
+        <img src="/api/media/@id/poster" alt="" loading="lazy">
+    }
+    else
+    {
+        <span class="no-poster"></span>
+    }
+    <strong>@Model.Title</strong>
+    <span class="muted">@Model.Detail</span>
+</a>

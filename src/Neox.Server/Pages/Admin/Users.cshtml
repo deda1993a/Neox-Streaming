@@ -1,0 +1,54 @@
+@page "/admin/users"
+@model Neox.Server.Pages.Admin.UsersModel
+@{
+    ViewData["Title"] = "Users";
+}
+<h1>Users</h1>
+<table>
+    <thead><tr><th>Name</th><th>Role</th><th>New password</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var user in Model.Users)
+        {
+            var self = user.Id == User.UserId();
+            <tr>
+                <td>@user.Name@(self ? " (you)" : "")</td>
+                <td>
+                    <form method="post" asp-page-handler="Role" class="row">
+                        <input type="hidden" name="id" value="@user.Id">
+                        <input type="hidden" name="admin" value="@(user.IsAdmin ? "false" : "true")">
+                        <span>@(user.IsAdmin ? "Admin" : "Viewer")</span>
+                        @if (!self)
+                        {
+                            <button class="link">@(user.IsAdmin ? "Make viewer" : "Make admin")</button>
+                        }
+                    </form>
+                </td>
+                <td>
+                    <form method="post" asp-page-handler="Password" class="row">
+                        <input type="hidden" name="id" value="@user.Id">
+                        <input name="password" type="password" autocomplete="new-password" minlength="@Accounts.MinPasswordLength" required aria-label="New password for @user.Name">
+                        <button class="secondary">Set</button>
+                    </form>
+                </td>
+                <td class="actions">
+                    @if (!self)
+                    {
+                        <form method="post" asp-page-handler="Delete" data-confirm="Delete the user @user.Name?">
+                            <input type="hidden" name="id" value="@user.Id">
+                            <button class="link">Delete</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+<form method="post" asp-page-handler="Add" class="card">
+    <h2>Add a user</h2>
+    <div class="row">
+        <label>Name <input name="name" required maxlength="64" autocomplete="off"></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" minlength="@Accounts.MinPasswordLength" required></label>
+    </div>
+    <label class="check"><input type="checkbox" name="admin" value="true"><span>Admin</span></label>
+    <button>Add user</button>
+</form>

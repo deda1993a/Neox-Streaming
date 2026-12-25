@@ -1,0 +1,26 @@
+@page "/watch/{id:int}"
+@model WatchModel
+@{
+    ViewData["Title"] = Model.Media.FullTitle;
+}
+<div id="player" class="player" data-media="@Model.Media.Id" data-next="@Model.NextUrl" data-quick-jumps="@(Model.QuickJumps ? "on" : "off")"></div>
+<div class="about">
+    @if (Model.Media.Series is { } series)
+    {
+        <a class="muted" href="/series/@series.Id">@series.Name · Season @Model.Media.Season, episode @Model.Media.Episode</a>
+    }
+    <h1>@Model.Media.Title</h1>
+    <p class="muted">@(Model.Media.Year is { } year ? $"{year} · " : "")@Format.Length(Model.Media.DurationSeconds)</p>
+    @if (!string.IsNullOrWhiteSpace(Model.Media.Description))
+    {
+        <p>@Model.Media.Description</p>
+    }
+    @if (Model.NextUrl is not null)
+    {
+        <p><a class="button" href="@Model.NextUrl">Next episode: @Model.NextTitle</a></p>
+    }
+</div>
+@section Scripts {
+    <partial name="_Player" />
+    <script type="module" src="~/js/watch.js" asp-append-version="true"></script>
+}

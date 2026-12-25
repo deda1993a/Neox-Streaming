@@ -1,0 +1,39 @@
+@page "/admin/downloads"
+@model Neox.Server.Pages.Admin.DownloadsModel
+@{
+    ViewData["Title"] = "Download log";
+}
+<h1>Download log</h1>
+<p class="muted">Every chunk that the server fetched from the storage. "Ahead" means it was fetched before the viewer reached it, so playback doesn't wait.</p>
+<nav class="days">
+    <a class="@(Model.Errors ? "" : "current")" href="/admin/downloads">All</a>
+    <a class="@(Model.Errors ? "current" : "")" href="/admin/downloads?errors=true">Failed only</a>
+</nav>
+@if (Model.Rows.Count == 0)
+{
+    <p class="empty">@(Model.Errors ? "No download has failed." : "Nothing has been downloaded yet.")</p>
+}
+else
+{
+    <table class="log">
+        <thead><tr><th>Time</th><th>Viewer</th><th>Title</th><th>Chunk</th><th>Why</th><th>Size</th><th>Took</th></tr></thead>
+        <tbody>
+            @foreach (var row in Model.Rows)
+            {
+                <tr class="@(row.Error is null ? "" : "failed")">
+                    <td>@Model.Local(row.At).ToString("d MMM HH:mm:ss")</td>
+                    <td>@row.UserName</td>
+                    <td>@row.Title</td>
+                    <td>@row.File</td>
+                    <td>@(row.Reason == DownloadReason.Ahead ? "Ahead" : "Playing")</td>
+                    <td>@(row.Error is null ? Format.Bytes(row.Bytes) : "")</td>
+                    <td>@(row.Error ?? $"{row.Milliseconds} ms")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (Model.Older is { } older)
+    {
+        <p><a class="button" href="/admin/downloads?before=@older@(Model.Errors ? "&errors=true" : "")">Older</a></p>
+    }
+}

@@ -1,0 +1,19 @@
+@page "/tv"
+@model TvModel
+@{
+    ViewData["Title"] = "TV";
+    var channel = Model.Channel;
+}
+<div id="player" class="player" data-live="on"
+     data-logo="@(channel.LogoVersion is null ? "" : $"/api/tv/logo?v={channel.LogoVersion}")"
+     data-logo-corner="@channel.LogoCorner" data-logo-opacity="@channel.LogoOpacity"
+     data-show-logo="@(Model.ShowLogo ? "on" : "off")" data-zone="@channel.ZoneForBrowsers"></div>
+<div class="about" id="tv-info" aria-live="polite">
+    <h1 id="tv-title">@channel.Name</h1>
+    <p class="muted" id="tv-times"></p>
+    <p class="muted" id="tv-next"></p>
+</div>
+@section Scripts {
+    <partial name="_Player" />
+    <script type="module" src="~/js/tv.js" asp-append-version="true"></script>
+}
