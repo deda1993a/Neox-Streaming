@@ -39,11 +39,14 @@ function Stop-Started {
 try {
     New-Item -ItemType Directory $work | Out-Null
     foreach ($name in "neox-server-$system", "neox-chunker-$system") {
+        $file = $name + ($IsWindows ? '.zip' : '.tar.gz')
+        $package = Get-ChildItem $Packages -Recurse -File -Filter $file | Select-Object -First 1
+        if (-not $package) { throw "$file is not in $Packages." }
         if ($IsWindows) {
-            Expand-Archive (Join-Path $Packages "$name.zip") $work
+            Expand-Archive $package.FullName $work
         } else {
-            tar -xzf (Join-Path $Packages "$name.tar.gz") -C $work
-            if ($LASTEXITCODE) { throw "$name.tar.gz could not be unpacked." }
+            tar -xzf $package.FullName -C $work
+            if ($LASTEXITCODE) { throw "$file could not be unpacked." }
         }
     }
 

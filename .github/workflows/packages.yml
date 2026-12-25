@@ -24,33 +24,30 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
       - run: tools/package.sh dist
-      - uses: actions/upload-artifact@v4
+      # Each package is kept as it is, so it can be downloaded from the run's page and used at once.
+      - uses: actions/upload-artifact@v7
         with:
-          name: neox-server-win-x64
           path: dist/neox-server-win-x64.zip
-          compression-level: 0
+          archive: false
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: neox-chunker-win-x64
           path: dist/neox-chunker-win-x64.zip
-          compression-level: 0
+          archive: false
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: neox-server-linux-x64
           path: dist/neox-server-linux-x64.tar.gz
-          compression-level: 0
+          archive: false
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: neox-chunker-linux-x64
           path: dist/neox-chunker-linux-x64.tar.gz
-          compression-level: 0
+          archive: false
           if-no-files-found: error
 
   windows:
@@ -60,11 +57,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
-          pattern: neox-*-win-x64
+          pattern: neox-*-win-x64.zip
           path: packages
           merge-multiple: true
+          skip-decompress: true
       - name: Start PostgreSQL and make the database as the guide says
         shell: pwsh
         run: |
@@ -108,11 +106,12 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
-          pattern: neox-*-linux-x64
+          pattern: neox-*-linux-x64.tar.gz
           path: packages
           merge-multiple: true
+          skip-decompress: true
       - name: Install ffmpeg and a screen for the window app
         run: sudo apt-get update && sudo apt-get install -y ffmpeg xvfb xdotool
       - name: Use the packages

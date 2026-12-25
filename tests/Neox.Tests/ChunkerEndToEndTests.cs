@@ -192,7 +192,9 @@ public class ChunkerEndToEndTests(ChunkedTitles titles) : IClassFixture<ChunkedT
         var sound = await Tools.StartAsync(source, "a:0") - start;
         Assert.InRange(picture - sound, 0.45, 0.6);
         Assert.Equal(1 + picture, late.Manifest.Video.FirstTime!.Value, 0.0005);
-        Assert.Equal(1 + sound, late.Manifest.Audio[0].FirstTime!.Value, 0.0005);
+        // The first packet of AC-3 sound holds 5 milliseconds of lead-in. ffmpeg 9 leaves them out of the
+        // start that it names for the track, older versions count them in.
+        Assert.Equal(1 + sound, late.Manifest.Audio[0].FirstTime!.Value, 0.006);
     }
 
     [FfmpegFact]
