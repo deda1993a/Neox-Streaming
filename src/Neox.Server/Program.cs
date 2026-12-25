@@ -11,7 +11,13 @@ using Neox.Server.Streaming;
 using Neox.Server.Tv;
 using Neox.Shared;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    // A published server has its pages and settings beside the program. It uses that folder
+    // wherever it is started from: a shortcut, a scheduled task or a service start it elsewhere.
+    ContentRootPath = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot")) ? AppContext.BaseDirectory : null,
+});
 var dataFolder = Path.GetFullPath(builder.Configuration["DataFolder"] ?? "data", builder.Environment.ContentRootPath);
 Directory.CreateDirectory(dataFolder);
 

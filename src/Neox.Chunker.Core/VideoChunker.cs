@@ -214,9 +214,16 @@ public sealed class VideoChunker(Ffmpeg ffmpeg)
             "-hls_segment_options", "movflags=+frag_discont:use_editlist=0:avoid_negative_ts=disabled",
             "-hls_time", options.ChunkSeconds.ToString(CultureInfo.InvariantCulture),
             "-hls_fmp4_init_filename", "init.mp4",
-            "-hls_segment_filename", Path.Combine(dir, "%05d.m4s"),
-            Path.Combine(dir, "index.m3u8")]);
+            "-hls_segment_filename", ForFfmpeg(Path.Combine(dir, "%05d.m4s")),
+            ForFfmpeg(Path.Combine(dir, "index.m3u8"))]);
     }
+
+    /// <summary>
+    /// ffmpeg takes the folder of a playlist to be what stands before the last "/". Windows divides
+    /// folders with "\", so ffmpeg would write the init.mp4 of every track into the current folder.
+    /// Windows reads "/" just as well.
+    /// </summary>
+    private static string ForFfmpeg(string path) => path.Replace(Path.DirectorySeparatorChar, '/');
 
     /// <summary>
     /// Video that the player decodes itself goes through a pipe to this app, which cuts it into chunks.

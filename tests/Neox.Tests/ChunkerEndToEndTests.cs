@@ -43,6 +43,7 @@ public sealed class ChunkedTitles : IAsyncLifetime
             "-c:v", "libx264", "-preset", "veryfast", "-bf", "2", "-g", "50", "-keyint_min", "50", "-sc_threshold", "0", "-pix_fmt", "yuv420p",
             "-c:a:0", "ac3", "-b:a:0", "192k", "-ac:a:0", "2", "-c:a:1", "aac", "-b:a:1", "96k", "-c:s", "srt",
             "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=hun", "-metadata:s:s:0", "language=hun",
+            "-metadata:s:a:1", "title=Rendezői kommentár",
             FilmSource);
         await Tools.FfmpegAsync(
             "-f", "lavfi", "-i", "testsrc2=size=720x576:rate=25:duration=12",
@@ -164,12 +165,36 @@ public class ChunkerEndToEndTests(ChunkedTitles titles) : IClassFixture<ChunkedT
         Assert.Equal(await Tools.SecondsAsync(titles.FilmSource), film.Duration, 0.05);
         Assert.Equal(film.Duration, film.Video.Segments.Sum(s => s.Duration), 6);
         // The times in the chunks count from the first thing in the file, and are one second ahead, which the manifest says.
-        // In this file the first thing is AAC sound, 23 milliseconds before the first picture.
+        // Up to ffmpeg 8 the first thing in this file is AAC sound, 23 milliseconds before the first picture.
+        // ffmpeg 9 writes the file so that both start together.
         Assert.Equal(1, film.TimeOffset);
         var lead = await Tools.StartAsync(titles.FilmSource, "v:0") - await Tools.StartAsync(titles.FilmSource);
-        Assert.Equal(0.023, lead, 3);
+        Assert.InRange(lead, 0, 0.024);
         Assert.Equal(1 + lead, film.Video.FirstTime!.Value, 0.0005);
         Assert.Equal(12, titles.Dvd.Manifest.Duration, 3);
+    }
+
+    [FfmpegFact]
+    public async Task A_picture_that_starts_after_the_sound_keeps_that_distance()
+    {
+        // Here the picture starts half a second after the sound, whichever version of ffmpeg makes the file.
+        var source = Path.Combine(titles.Folder, "Late Picture (2021).mkv");
+        await Tools.FfmpegAsync(
+            "-itsoffset", "0.5", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=5",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=5",
+            "-map", "0:v", "-map", "1:a",
+            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-b:a", "192k", source);
+        var late = await new VideoChunker(Ffmpeg.Find()!).ChunkAsync(source, Path.Combine(titles.Folder, "late"),
+            FileNameParser.Parse(source), new ChunkOptions { ChunkSeconds = 4 });
+
+        var start = await Tools.StartAsync(source);
+        var picture = await Tools.StartAsync(source, "v:0") - start;
+        var sound = await Tools.StartAsync(source, "a:0") - start;
+        Assert.InRange(picture - sound, 0.45, 0.6);
+        Assert.Equal(1 + picture, late.Manifest.Video.FirstTime!.Value, 0.0005);
+        // The first packet of AC-3 sound holds 5 milliseconds of lead-in. ffmpeg 9 leaves them out of the
+        // start that it names for the track, older versions count them in.
+        Assert.Equal(1 + sound, late.Manifest.Audio[0].FirstTime!.Value, 0.006);
     }
 
     [FfmpegFact]
@@ -182,7 +207,8 @@ public class ChunkerEndToEndTests(ChunkedTitles titles) : IClassFixture<ChunkedT
         Assert.Equal(["eng", "eng", "hun"], audio.Select(a => a.Language));
         Assert.Equal([null, "a0", null], audio.Select(a => a.CompatibleCopyOf));
         Assert.Equal([true, true, false], audio.Select(a => a.Default));
-        Assert.Equal(["English stereo", "English stereo", "Hungarian mono"], audio.Select(a => a.Label));
+        // A track with a title of its own keeps it, letter for letter.
+        Assert.Equal(["English stereo", "English stereo", "Rendezői kommentár"], audio.Select(a => a.Label));
 
         // The originals are the source's packets, byte for byte.
         Assert.Equal(await Tools.PacketsAsync(titles.FilmSource, "a:0"), await Tools.PacketsAsync(titles.Joined(titles.Film, audio[0]), "a:0"));

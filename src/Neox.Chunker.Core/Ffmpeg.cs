@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 
 namespace Neox.Chunker.Core;
@@ -142,6 +143,10 @@ public sealed class Ffmpeg
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                // ffmpeg writes UTF-8. Windows would read it in the code page of the console,
+                // which garbles track titles such as "Rendezői kommentár".
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             },
@@ -161,7 +166,7 @@ public sealed class Ffmpeg
         using var process = Start(exe, arguments);
         await using var kill = ct.Register(() => Kill(process));
         var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        var output = new System.Text.StringBuilder();
+        var output = new StringBuilder();
         while (await process.StandardOutput.ReadLineAsync(CancellationToken.None) is { } line)
         {
             if (onLine is null)

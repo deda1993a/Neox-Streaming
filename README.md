@@ -28,12 +28,32 @@ How the parts work together:
 3. A viewer plays a title or the TV channel. The browser asks the server for one chunk after the other,
    the server fetches each from OneDrive, and the player joins them without a break.
 
+## Ready-to-run builds
+
+`tools/package.sh` makes four packages in `dist/`. They bring .NET along, so the computer that runs them
+needs no .NET. The script makes the packages for both systems wherever it runs.
+
+| Package | What is in it |
+| --- | --- |
+| `neox-server-win-x64.zip`, `neox-server-linux-x64.tar.gz` | The server, and a start script that holds its settings |
+| `neox-chunker-win-x64.zip`, `neox-chunker-linux-x64.tar.gz` | The window app `Neox.Chunker` and the command `neox-chunk` |
+
+Each package has a `START-HERE.txt` with the few steps it needs. The server still needs PostgreSQL, and
+the chunker still needs ffmpeg. The programs are not signed, so Windows asks before it runs one for the
+first time: choose **More info**, then **Run anyway**.
+
+On GitHub, the **Packages** workflow makes the four packages for every pull request and every change of
+`main`, and then uses them on a Windows and on a Linux machine the way `START-HERE.txt` says: it starts
+the server and logs in, cuts a video, and opens the window app. The packages of a run can be downloaded
+from the run's page, under Artifacts. The check itself is `packaging/try-packages.ps1`, which also runs
+by hand with PowerShell 7.
+
 ## What you need
 
-- .NET 10 SDK
+- .NET 10 SDK, to build it or to run it from the source. The ready-to-run builds need no .NET.
 - PostgreSQL. It was built and tested with version 16.
-- ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built and tested
-  with ffmpeg 6.1. The server does not need ffmpeg.
+- ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built with
+  ffmpeg 6.1, and its tests pass with ffmpeg 8.0 and 9.1 as well. The server does not need ffmpeg.
 - A Microsoft account with OneDrive, and a free app registration with Microsoft (below).
   To try things out without OneDrive, the server can also read the chunks from a folder of its own.
 
@@ -67,8 +87,9 @@ string into `appsettings.json`.
 | `DataFolder` | Where the server keeps chunks for a while, the channel logo and its keys. Default: `data` beside the program |
 | `ASPNETCORE_URLS` | The address the server listens on |
 
-To install it somewhere, `dotnet publish src/Neox.Server -c Release -o /opt/neox` and start
-`dotnet Neox.Server.dll` in that folder.
+To install it somewhere, use the ready-to-run package, or `dotnet publish src/Neox.Server -c Release -o /opt/neox`
+and start `dotnet /opt/neox/Neox.Server.dll`. A published server keeps its settings, its pages and its data
+folder beside the program, wherever it is started from.
 
 On the very first start the server's log shows one failed database command that reads from
 `__EFMigrationsHistory`. It is harmless: the server looks for a table that it then creates. The warning
@@ -151,10 +172,9 @@ neox-chunk "My Show S01E02.mkv" "My Film (2019).mkv" --out chunks
 neox-chunk "My Film (2019).mkv" --out chunks --upload --client-id 00000000-0000-0000-0000-000000000000
 ```
 
-`dotnet publish src/Neox.Chunker.Cli -c Release -o chunker` makes the `neox-chunk` program. To hand the
-window app to somebody without .NET:
-`dotnet publish src/Neox.Chunker -c Release -r win-x64 --self-contained -o chunker`
-(or `linux-x64`, `osx-arm64`), and put `ffmpeg` and `ffprobe` into that folder.
+The ready-to-run chunker package holds both programs for a computer without .NET, for Windows and for
+Linux. For another system, `dotnet publish src/Neox.Chunker -c Release -r osx-arm64 --self-contained -o chunker`
+makes the window app by hand. That was not tried.
 
 What the chunker does with a file:
 
@@ -271,14 +291,16 @@ Graph addresses.
 
 ```sh
 dotnet build Neox.slnx
-dotnet test                                                              # 126 tests, 32 more need a database
-NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 158
+dotnet test                                                              # 127 tests, 32 more need a database
+NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 159
 node --test tests/js/*.test.mjs                                          # 8 tests of the subtitle pictures
 ```
 
 - `NEOX_TEST_DB` names a PostgreSQL server and a role that may create databases. Each test class makes
   its own database and drops it afterwards.
 - Tests that need ffmpeg are skipped where it is not installed. The subtitle tests need Node 20 or later.
+- On GitHub, the **Tests** workflow runs all of them on a Linux and on a Windows machine, for every pull
+  request and every change of `main`.
 - OneDrive is tested against a stand-in that was built from Microsoft's documentation and runs inside the tests.
 - The window app is built with Avalonia, which sends build statistics unless `AVALONIA_TELEMETRY_OPTOUT=1` is set.
 - `dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/Neox.Server` adds a database change.
@@ -289,6 +311,7 @@ node --test tests/js/*.test.mjs                                          # 8 tes
 
 Checked with the automated tests and by hand:
 
+- The automated tests pass on Linux and on Windows, with ffmpeg 6.1, 8.0 and 9.1.
 - The chunks hold the source's compressed pictures and sound byte for byte, for H.264, MPEG-2 and several
   sound formats. The player's own decoder gives the same pictures as ffmpeg, bit for bit, for MPEG-2 and VC-1.
 - Titles and the TV channel play in headless Chromium without a gap between chunks, with jumps, sound
@@ -299,6 +322,9 @@ Checked with the automated tests and by hand:
   and every download is in the log.
 - OneDrive sign-in, download and upload, including expired sign-ins, errors and interrupted uploads,
   against the stand-in.
+- The ready-to-run packages, on a Linux and on a Windows machine of GitHub (Windows Server 2025 with
+  ffmpeg 9.1): the server started from its start script on an empty database, the first user logged in
+  and the pages opened, the command cut a video, and the window app opened its window.
 
 Not checked, because it was not possible here:
 
@@ -311,6 +337,9 @@ Not checked, because it was not possible here:
 - **HD VC-1 speed** in the player, and long runs with many viewers at once.
 - The OneDrive sign-in and upload **inside the window app**. The same code ran through the tests, and the
   window app cut videos on a test screen.
+- **The window app on Windows, by a person.** The check on GitHub only sees that it opens its window.
+  Nobody has looked at it there or cut a video with it. The command, which shares the cutting, did cut
+  one on Windows.
 
 ## If something does not work
 

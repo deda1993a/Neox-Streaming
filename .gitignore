@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 /data/
 src/Neox.Server/data/
 /tools/softdec/build/
+
+# The ready-to-run packages that tools/package.sh makes
+/dist/
