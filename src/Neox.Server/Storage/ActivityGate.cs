@@ -5,31 +5,39 @@ namespace Neox.Server.Storage;
 public sealed class NobodyOnlineException() : InvalidOperationException("Nobody is logged in, so nothing is downloaded.");
 
 /// <summary>
-/// Knows who is logged in and has the site open. While nobody is, chunk downloads are refused,
-/// and downloads that are still running are cancelled.
+/// Knows who is logged in and has the site open, or plays through their stream link. While nobody does,
+/// chunk downloads are refused, and downloads that are still running are cancelled.
 /// </summary>
 public sealed class ActivityGate(TimeProvider time)
 {
     /// <summary>Open pages report every 30 seconds, and browsers slow hidden tabs down to once a minute.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(150);
 
-    private readonly ConcurrentDictionary<int, DateTimeOffset> _lastSeen = new();
+    /// <summary>A player on a stream link asks for something every few seconds. A minute of silence means that it stopped.</summary>
+    public static readonly TimeSpan StreamTimeout = TimeSpan.FromSeconds(60);
+
+    private readonly ConcurrentDictionary<int, DateTimeOffset> _until = new();
     private readonly Lock _lock = new();
     private CancellationTokenSource? _open;
 
     public int OnlineCount
     {
-        get { Sweep(); return _lastSeen.Count; }
+        get { Sweep(); return _until.Count; }
     }
 
-    public bool IsOnline(int userId) =>
-        _lastSeen.TryGetValue(userId, out var seen) && time.GetUtcNow() - seen < Timeout;
+    public bool IsOnline(int userId) => _until.TryGetValue(userId, out var until) && time.GetUtcNow() < until;
 
-    public void Touch(int userId)
+    /// <summary>Notes that the user has the site open.</summary>
+    public void Touch(int userId) => Touch(userId, Timeout);
+
+    /// <summary>Notes that the user is there, and for how long that holds without another sign of them.</summary>
+    public void Touch(int userId, TimeSpan stay)
     {
         lock (_lock)
         {
-            _lastSeen[userId] = time.GetUtcNow();
+            var until = time.GetUtcNow() + stay;
+            if (!_until.TryGetValue(userId, out var current) || until > current)
+                _until[userId] = until;
             _open ??= new CancellationTokenSource();
         }
     }
@@ -37,7 +45,7 @@ public sealed class ActivityGate(TimeProvider time)
     public void Leave(int userId)
     {
         lock (_lock)
-            _lastSeen.TryRemove(userId, out _);
+            _until.TryRemove(userId, out _);
         Sweep();
     }
 
@@ -55,9 +63,9 @@ public sealed class ActivityGate(TimeProvider time)
         CancellationTokenSource? closed = null;
         lock (_lock)
         {
-            foreach (var id in _lastSeen.Keys.Where(id => !IsOnline(id)).ToList())
-                _lastSeen.TryRemove(id, out _);
-            if (_lastSeen.IsEmpty)
+            foreach (var id in _until.Keys.Where(id => !IsOnline(id)).ToList())
+                _until.TryRemove(id, out _);
+            if (_until.IsEmpty)
                 (closed, _open) = (_open, null);
         }
         closed?.Cancel();

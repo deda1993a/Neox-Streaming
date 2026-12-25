@@ -90,7 +90,7 @@ public sealed class VideoChunker(Ffmpeg ffmpeg)
                 FrameRate = Math.Round(video.FrameRate, 3),
                 PixelAspect = Math.Round(video.PixelAspect, 6),
                 DecodeTimes = decodeTimes,
-                FirstTime = pictures?.FirstTime,
+                FirstTime = pictures?.FirstTime ?? await FirstTimeAsync(folder, "v", ct),
             };
             var manifest = new MediaManifest
             {
@@ -106,7 +106,7 @@ public sealed class VideoChunker(Ffmpeg ffmpeg)
                 Poster = poster,
                 SourceFile = Path.GetFileName(source),
                 Video = videoTrack,
-                Audio = audio.Select(a => a.Build(folder)).ToList(),
+                Audio = await BuildAudioAsync(audio, folder, ct),
                 Subtitles = subtitles,
             };
             await File.WriteAllTextAsync(Path.Combine(folder, MediaManifest.FileName), manifest.ToJson(), ct);
@@ -240,6 +240,31 @@ public sealed class VideoChunker(Ffmpeg ffmpeg)
         await foreach (var sample in reader.ReadSamplesAsync(ct))
             chunker.Add(sample);
         return chunker.Finish();
+    }
+
+    private static async Task<List<AudioTrack>> BuildAudioAsync(List<PlannedAudio> planned, string folder, CancellationToken ct)
+    {
+        var tracks = new List<AudioTrack>();
+        foreach (var audio in planned)
+            tracks.Add(audio.Build(folder) with { FirstTime = await FirstTimeAsync(folder, audio.Id, ct) });
+        return tracks;
+    }
+
+    /// <summary>When the first chunk of a track starts, in seconds of the times in the chunks.</summary>
+    private static async Task<double?> FirstTimeAsync(string folder, string track, CancellationToken ct)
+    {
+        var first = Path.Combine(folder, track, "00000.m4s");
+        if (!File.Exists(first))
+            return null;
+        using var data = new MemoryStream();
+        data.Write(await File.ReadAllBytesAsync(Path.Combine(folder, track, "init.mp4"), ct));
+        data.Write(await File.ReadAllBytesAsync(first, ct));
+        data.Position = 0;
+        var reader = new FragmentReader(data);
+        await reader.ReadHeaderAsync(ct);
+        await foreach (var sample in reader.ReadSamplesAsync(ct))
+            return Math.Round((double)sample.ShowTime / reader.TimeScale, 6);
+        return null;
     }
 
     private static List<Segment> ReadSegments(string folder, string track)

@@ -65,6 +65,9 @@ public abstract record ChunkedTrack
     public required string CodecName { get; init; }
     public required string InitFile { get; init; }
     public required IReadOnlyList<Segment> Segments { get; init; }
+
+    /// <summary>Seconds, in the times of the chunks, at which the first chunk starts. Manifests of the first chunker version only have it for software decoded video.</summary>
+    public double? FirstTime { get; init; }
 }
 
 public sealed record VideoTrack : ChunkedTrack
@@ -81,9 +84,6 @@ public sealed record VideoTrack : ChunkedTrack
     /// The player then shows a picture at the moment the decoder releases it. Only used for software decoded video.
     /// </summary>
     public bool DecodeTimes { get; init; }
-
-    /// <summary>Seconds, in the times of the chunks, at which the first chunk starts. Set for software decoded video.</summary>
-    public double? FirstTime { get; init; }
 }
 
 public sealed record AudioTrack : ChunkedTrack

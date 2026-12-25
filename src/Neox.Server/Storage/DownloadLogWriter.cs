@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using Neox.Server.Data;
+using Neox.Server.Services;
 
 namespace Neox.Server.Storage;
 
@@ -48,8 +49,8 @@ public sealed class DownloadLogWriter(IDbContextFactory<NeoxDb> factory, Setting
     }
 }
 
-/// <summary>Closes the gate when the last viewer is gone and removes old chunks.</summary>
-public sealed class Housekeeper(ActivityGate gate, ChunkStore store) : BackgroundService
+/// <summary>Closes the gate when the last viewer is gone, removes old chunks and ends logins whose time is up.</summary>
+public sealed class Housekeeper(ActivityGate gate, ChunkStore store, Logins logins, ILogger<Housekeeper> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -58,6 +59,27 @@ public sealed class Housekeeper(ActivityGate gate, ChunkStore store) : Backgroun
         {
             gate.Sweep();
             store.CleanUp();
+            try
+            {
+                await logins.SaveAsync(ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogError(e, "Could not save the logins");
+            }
+        }
+    }
+
+    public override async Task StopAsync(CancellationToken ct)
+    {
+        await base.StopAsync(ct);
+        try
+        {
+            await logins.SaveAsync(ct);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Could not save the logins at shutdown");
         }
     }
 }

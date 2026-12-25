@@ -16,6 +16,15 @@ public static class Format
         };
     }
 
+    /// <summary>"45 minutes", "1 hour", "36 hours" or "3 days".</summary>
+    public static string Hours(double hours) => hours switch
+    {
+        < 1 => $"{Math.Round(hours * 60)} minutes",
+        1 => "1 hour",
+        >= 48 when hours % 24 == 0 => $"{hours / 24:0} days",
+        _ => $"{hours.ToString("0.##", CultureInfo.InvariantCulture)} hours",
+    };
+
     public static string Bytes(long bytes) => bytes switch
     {
         >= 1_000_000_000 => (bytes / 1e9).ToString("0.0", CultureInfo.InvariantCulture) + " GB",

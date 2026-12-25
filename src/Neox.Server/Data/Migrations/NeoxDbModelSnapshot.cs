@@ -103,11 +103,36 @@ namespace Neox.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("ViaStreamLink")
+                        .HasColumnType("boolean");
+
                     b.HasKey("Id");
 
                     b.HasIndex("At");
 
                     b.ToTable("Downloads");
+                });
+
+            modelBuilder.Entity("Neox.Server.Data.Login", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("LastActive")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Logins");
                 });
 
             modelBuilder.Entity("Neox.Server.Data.Media", b =>
@@ -296,9 +321,19 @@ namespace Neox.Server.Data.Migrations
                     b.Property<Guid>("Stamp")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("StreamKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("StreamSound")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.HasIndex("StreamKey")
                         .IsUnique();
 
                     b.ToTable("Users");
@@ -320,6 +355,17 @@ namespace Neox.Server.Data.Migrations
                     b.Navigation("Media");
 
                     b.Navigation("Slot");
+                });
+
+            modelBuilder.Entity("Neox.Server.Data.Login", b =>
+                {
+                    b.HasOne("Neox.Server.Data.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Neox.Server.Data.Media", b =>

@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Neox.Server.Data;
 using Neox.Server.Services;
 using Neox.Server.Storage;
+using Neox.Server.Streaming;
 using Neox.Server.Tv;
 using Neox.Shared;
 
@@ -41,7 +42,11 @@ services.AddSingleton<ReadAhead>();
 services.AddHostedService<Housekeeper>();
 
 services.AddSingleton<TvSchedule>();
+services.AddSingleton<LiveChannel>();
+services.AddSingleton<StreamPieces>();
+services.AddSingleton<StreamUse>();
 services.AddSingleton<Library>();
+services.AddSingleton<Logins>();
 services.AddSingleton<Accounts>();
 services.AddSingleton(sp => new Logo(sp.GetRequiredService<SettingsStore>(), dataFolder));
 
@@ -83,6 +88,7 @@ var app = builder.Build();
 await using (var db = await app.Services.GetRequiredService<IDbContextFactory<NeoxDb>>().CreateDbContextAsync())
     await db.Database.MigrateAsync();
 await app.Services.GetRequiredService<Accounts>().CreateFirstAdminAsync(app.Configuration["Admin:Password"], app.Logger);
+await app.Services.GetRequiredService<Logins>().LoadAsync();
 
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error");
@@ -106,6 +112,7 @@ app.Use((context, next) =>
 app.UseAuthorization();
 app.MapRazorPages();
 app.MapPlaybackApi();
+app.MapStreamApi();
 app.Run();
 
 static HttpClient DriveHttp(IServiceProvider sp) => sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(OneDriveClient));

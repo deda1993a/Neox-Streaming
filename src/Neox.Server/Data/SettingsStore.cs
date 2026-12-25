@@ -51,6 +51,19 @@ public sealed record CacheSettings
     public int LogDays { get; init; } = 90;
 }
 
+public sealed record AccessSettings
+{
+    public const double MinLoginHours = 0.25, MaxLoginHours = 720;
+
+    /// <summary>Users may have a stream link for outside players, such as an IPTV app on a TV, VLC or Kodi.</summary>
+    public bool StreamLinks { get; init; } = true;
+
+    /// <summary>A login ends after this many hours without activity. Watching through a stream link counts as activity.</summary>
+    public double LoginHours { get; init; } = 24;
+
+    public TimeSpan LoginTime => TimeSpan.FromHours(Math.Clamp(LoginHours, MinLoginHours, MaxLoginHours));
+}
+
 /// <summary>Settings that the admin changes on the site, kept in the database.</summary>
 public sealed class SettingsStore(IDbContextFactory<NeoxDb> factory)
 {

@@ -21,6 +21,9 @@ public sealed record MediaEntry(int Id, string Folder, string Title, MediaManife
         .SelectMany(t => t.Segments.Select((s, i) => (s.File, Place: (t, i))))
         .ToDictionary(c => c.File, c => c.Place);
 
+    /// <summary>When each video chunk starts, in the times of the chunks, with the end of the last one added.</summary>
+    public double[] VideoStarts { get; } = Streaming.PiecePlanner.Starts(Manifest.Video, Manifest.TimeOffset);
+
     public ChunkedTrack? Track(string id) =>
         id == Manifest.Video.Id ? Manifest.Video : Manifest.Audio.FirstOrDefault(a => a.Id == id);
 }

@@ -39,9 +39,9 @@ public sealed class TvSchedule(IDbContextFactory<NeoxDb> factory, SettingsStore 
         await EnsureAsync(ct);
         var now = Now;
         await using var db = await factory.CreateDbContextAsync(ct);
-        var query = db.Airings.AsNoTracking().Include(a => a.Media.Series);
-        var current = await query.Where(a => a.Start <= now).OrderByDescending(a => a.Start).ThenByDescending(a => a.Id).FirstOrDefaultAsync(ct);
-        var next = await query.Where(a => a.Start > now).OrderBy(a => a.Start).ThenByDescending(a => a.Id).Take(2).ToListAsync(ct);
+        var query = db.Airings.AsNoTracking();
+        var current = await Lean(query.Where(a => a.Start <= now).OrderByDescending(a => a.Start).ThenByDescending(a => a.Id)).FirstOrDefaultAsync(ct);
+        var next = await Lean(query.Where(a => a.Start > now).OrderBy(a => a.Start).ThenByDescending(a => a.Id).Take(2)).ToListAsync(ct);
         var entries = WithEnds([.. current is null ? [] : new[] { current }, .. next]);
         return (entries.FirstOrDefault(e => e.Airing.Start <= now && e.End > now), entries.FirstOrDefault(e => e.Airing.Start > now));
     }
@@ -50,11 +50,44 @@ public sealed class TvSchedule(IDbContextFactory<NeoxDb> factory, SettingsStore 
     {
         await EnsureAsync(ct);
         await using var db = await factory.CreateDbContextAsync(ct);
-        var airings = await db.Airings.AsNoTracking().Include(a => a.Media.Series)
+        var airings = await Lean(db.Airings.AsNoTracking()
             .Where(a => a.Start >= from.AddDays(-1) && a.Start < to.AddDays(1))
-            .OrderBy(a => a.Start).ThenBy(a => a.Id).ToListAsync(ct);
+            .OrderBy(a => a.Start).ThenBy(a => a.Id)).ToListAsync(ct);
         return WithEnds(airings).Where(e => e.End > from && e.Airing.Start < to).ToList();
     }
+
+    /// <summary>
+    /// Reads programmes with their title and series, but without the poster and the manifest of the title.
+    /// Those are large, and the guide is read often.
+    /// </summary>
+    private static IQueryable<Airing> Lean(IQueryable<Airing> airings) => airings.Select(a => new Airing
+    {
+        Id = a.Id,
+        SlotId = a.SlotId,
+        MediaId = a.MediaId,
+        SlotStart = a.SlotStart,
+        Start = a.Start,
+        DurationSeconds = a.DurationSeconds,
+        IsRepeat = a.IsRepeat,
+        Media = new Media
+        {
+            Id = a.Media.Id,
+            Key = a.Media.Key,
+            Folder = a.Media.Folder,
+            Title = a.Media.Title,
+            Description = a.Media.Description,
+            Year = a.Media.Year,
+            SeriesId = a.Media.SeriesId,
+            Series = a.Media.Series,
+            Season = a.Media.Season,
+            Episode = a.Media.Episode,
+            DurationSeconds = a.Media.DurationSeconds,
+            ShowInVod = a.Media.ShowInVod,
+            AddedAt = a.Media.AddedAt,
+            HasPoster = a.Media.Poster != null,
+            ManifestJson = "",
+        },
+    });
 
     /// <summary>A programme that starts on time cuts off the one before it.</summary>
     private static List<GuideEntry> WithEnds(List<Airing> airings) =>

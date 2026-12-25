@@ -2,14 +2,20 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using Neox.Server.Data;
+using Neox.Server.Services;
 using Neox.Server.Storage;
+using Neox.Server.Streaming;
 using Neox.Shared;
 
 namespace Neox.Server.Pages.Admin;
 
-public class IndexModel(IDbContextFactory<NeoxDb> factory, ActivityGate gate, ChunkStore store, SettingsStore settings, OneDriveAuth auth) : PageModel
+public class IndexModel(
+    IDbContextFactory<NeoxDb> factory, ActivityGate gate, ChunkStore store, SettingsStore settings, OneDriveAuth auth,
+    Logins logins, StreamUse use) : PageModel
 {
     public int Online { get; private set; }
+    public int LoggedIn { get; private set; }
+    public int Streams { get; private set; }
     public int Titles { get; private set; }
     public int Chunks { get; private set; }
     public long ChunkBytes { get; private set; }
@@ -21,7 +27,7 @@ public class IndexModel(IDbContextFactory<NeoxDb> factory, ActivityGate gate, Ch
 
     public async Task OnGetAsync(CancellationToken ct)
     {
-        Online = gate.OnlineCount;
+        (Online, LoggedIn, Streams) = (gate.OnlineCount, logins.UserCount, use.PlayingCount);
         (Chunks, ChunkBytes) = (store.Count, store.TotalBytes);
         await using var db = await factory.CreateDbContextAsync(ct);
         Titles = await db.Media.CountAsync(ct);

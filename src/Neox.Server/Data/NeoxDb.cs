@@ -11,10 +11,13 @@ public class NeoxDb(DbContextOptions<NeoxDb> options) : DbContext(options)
     public DbSet<Airing> Airings => Set<Airing>();
     public DbSet<DownloadLog> Downloads => Set<DownloadLog>();
     public DbSet<Setting> Settings => Set<Setting>();
+    public DbSet<Login> Logins => Set<Login>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<User>().HasIndex(u => u.Name).IsUnique();
+        model.Entity<User>().HasIndex(u => u.StreamKey).IsUnique();
+        model.Entity<Login>().HasOne(l => l.User).WithMany().OnDelete(DeleteBehavior.Cascade);
         model.Entity<Series>().HasIndex(s => s.Name).IsUnique();
         model.Entity<Media>(media =>
         {

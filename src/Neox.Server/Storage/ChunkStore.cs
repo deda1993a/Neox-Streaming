@@ -5,7 +5,9 @@ using Neox.Server.Data;
 namespace Neox.Server.Storage;
 
 /// <param name="Keep">Keep the chunk for quick jumps, instead of dropping it soon after it was used.</param>
-public sealed record ChunkRequest(int UserId, string UserName, int MediaId, string MediaTitle, string Folder, string File, bool Keep, DownloadReason Reason);
+/// <param name="ViaStreamLink">The chunk is for an outside player on the user's stream link.</param>
+public sealed record ChunkRequest(
+    int UserId, string UserName, int MediaId, string MediaTitle, string Folder, string File, bool Keep, DownloadReason Reason, bool ViaStreamLink = false);
 
 public interface IDownloadLogger
 {
@@ -137,6 +139,7 @@ public sealed class ChunkStore
             Title = request.MediaTitle,
             File = request.File,
             Reason = request.Reason,
+            ViaStreamLink = request.ViaStreamLink,
         };
         try
         {

@@ -20,3 +20,19 @@ document.addEventListener('submit', event => {
     if (question && !confirm(question))
         event.preventDefault();
 });
+
+// A button with data-copy copies the address in the field next to it.
+document.addEventListener('click', async event => {
+    const button = event.target.closest?.('[data-copy]');
+    const field = button?.parentElement.querySelector('input');
+    if (!field)
+        return;
+    field.select();
+    try {
+        await navigator.clipboard.writeText(field.value);
+        button.textContent = 'Copied';
+    } catch {
+        button.textContent = 'Press Ctrl+C';
+    }
+    setTimeout(() => button.textContent = 'Copy', 2000);
+});

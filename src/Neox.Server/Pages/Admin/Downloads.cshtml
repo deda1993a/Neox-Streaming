@@ -4,7 +4,7 @@
     ViewData["Title"] = "Download log";
 }
 <h1>Download log</h1>
-<p class="muted">Every chunk that the server fetched from the storage. "Ahead" means it was fetched before the viewer reached it, so playback doesn't wait.</p>
+<p class="muted">Every chunk that the server fetched from the storage. "Ahead" means it was fetched before the viewer reached it, so playback doesn't wait. "Stream link" means it was for an outside player on the viewer's stream link.</p>
 <nav class="days">
     <a class="@(Model.Errors ? "" : "current")" href="/admin/downloads">All</a>
     <a class="@(Model.Errors ? "current" : "")" href="/admin/downloads?errors=true">Failed only</a>
@@ -25,7 +25,7 @@ else
                     <td>@row.UserName</td>
                     <td>@row.Title</td>
                     <td>@row.File</td>
-                    <td>@(row.Reason == DownloadReason.Ahead ? "Ahead" : "Playing")</td>
+                    <td>@(row.Reason == DownloadReason.Ahead ? "Ahead" : "Playing")@(row.ViaStreamLink ? ", stream link" : "")</td>
                     <td>@(row.Error is null ? Format.Bytes(row.Bytes) : "")</td>
                     <td>@(row.Error ?? $"{row.Milliseconds} ms")</td>
                 </tr>

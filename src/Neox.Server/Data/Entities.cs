@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+using Neox.Server.Streaming;
 
 namespace Neox.Server.Data;
 
@@ -13,7 +15,21 @@ public class User
     /// <summary>The user wants watched chunks kept on the server for a while, so jumping is quick.</summary>
     public bool QuickJumps { get; set; }
     public bool ShowTvLogo { get; set; } = true;
+    /// <summary>The secret part of the user's stream link for outside players. Null when they have no link.</summary>
+    [MaxLength(64)] public string? StreamKey { get; set; }
+    /// <summary>Which sound the stream link carries where a title has an original and an AAC copy.</summary>
+    public StreamSound StreamSound { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>A user who logged in on the site, on one browser. It ends at logout, or after a time without activity.</summary>
+public class Login
+{
+    public Guid Id { get; set; }
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+    public DateTime CreatedAt { get; set; }
+    public DateTime LastActive { get; set; }
 }
 
 public class Series
@@ -42,6 +58,8 @@ public class Media
     /// <summary>Shown in the video library. Titles that are only for TV have this off.</summary>
     public bool ShowInVod { get; set; } = true;
     public byte[]? Poster { get; set; }
+    /// <summary>Filled in where a title is read without its poster and manifest, which are large.</summary>
+    [NotMapped] public bool HasPoster { get; set; }
     public required string ManifestJson { get; set; }
     public DateTime AddedAt { get; set; } = DateTime.UtcNow;
 
@@ -108,6 +126,8 @@ public class DownloadLog
     [MaxLength(500)] public string Title { get; set; } = "";
     [MaxLength(200)] public string File { get; set; } = "";
     public DownloadReason Reason { get; set; }
+    /// <summary>The chunk was fetched for an outside player on the user's stream link.</summary>
+    public bool ViaStreamLink { get; set; }
     public long Bytes { get; set; }
     public int Milliseconds { get; set; }
     public string? Error { get; set; }
