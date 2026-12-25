@@ -53,7 +53,7 @@ by hand with PowerShell 7.
 - .NET 10 SDK, to build it or to run it from the source. The ready-to-run builds need no .NET.
 - PostgreSQL. It was built and tested with version 16.
 - ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built with
-  ffmpeg 6.1, and its tests pass with ffmpeg 8.0 as well. The server does not need ffmpeg.
+  ffmpeg 6.1, and its tests pass with ffmpeg 8.0 and 9.1 as well. The server does not need ffmpeg.
 - A Microsoft account with OneDrive, and a free app registration with Microsoft (below).
   To try things out without OneDrive, the server can also read the chunks from a folder of its own.
 
@@ -311,6 +311,7 @@ node --test tests/js/*.test.mjs                                          # 8 tes
 
 Checked with the automated tests and by hand:
 
+- The automated tests pass on Linux and on Windows, with ffmpeg 6.1, 8.0 and 9.1.
 - The chunks hold the source's compressed pictures and sound byte for byte, for H.264, MPEG-2 and several
   sound formats. The player's own decoder gives the same pictures as ffmpeg, bit for bit, for MPEG-2 and VC-1.
 - Titles and the TV channel play in headless Chromium without a gap between chunks, with jumps, sound
