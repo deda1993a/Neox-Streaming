@@ -11,9 +11,16 @@ public sealed record DriveEntry(string Name, long Size, bool IsFolder);
 /// <summary>The few Microsoft Graph file calls that Neox needs. Paths are relative to the drive's root.</summary>
 public sealed class OneDriveClient(HttpClient http, Func<OneDriveOptions> options, OneDriveAuth auth)
 {
-    private const long SimpleUploadLimit = 250L * 1000 * 1000;
-    private const int UploadPartSize = 10 * 1024 * 1024; // Must be a multiple of 320 KiB.
     private const int MaxAttempts = 5;
+
+    /// <summary>Files up to this size go up in one request, which is all that OneDrive takes that way. Larger ones go up in parts.</summary>
+    public long SimpleUploadLimit { get; init; } = 250L * 1000 * 1000;
+
+    /// <summary>Size of the parts of a large upload. OneDrive wants a multiple of 320 KiB, and less than 60 MiB.</summary>
+    public int UploadPartSize { get; init; } = 10 * 1024 * 1024;
+
+    /// <summary>The wait before the second try of a request that failed. It doubles with every further try.</summary>
+    public TimeSpan RetryPause { get; init; } = TimeSpan.FromSeconds(0.5);
 
     /// <summary>Handler for the client. Redirects are followed by hand, without the access token.</summary>
     public static HttpMessageHandler CreateHandler() => new SocketsHttpHandler
@@ -45,12 +52,14 @@ public sealed class OneDriveClient(HttpClient http, Func<OneDriveOptions> option
     {
         for (var attempt = 1; ; attempt++)
         {
-            Uri? location;
-            using (var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, ItemUrl(path, "content")), ct))
+            var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, ItemUrl(path, "content")), ct);
+            var location = response.Headers.Location;
+            if (location is null && response.IsSuccessStatusCode)
+                return response; // OneDrive sent the file itself in place of an address.
+            using (response)
             {
                 if (response.StatusCode == HttpStatusCode.NotFound)
                     throw new FileNotFoundException($"OneDrive has no file {path}.", path);
-                location = response.Headers.Location;
                 if (location is null)
                 {
                     await EnsureSuccessAsync(response, ct);
@@ -66,7 +75,10 @@ public sealed class OneDriveClient(HttpClient http, Func<OneDriveOptions> option
                 if (file.IsSuccessStatusCode)
                     return file;
                 if (attempt == MaxAttempts || file.StatusCode is HttpStatusCode.NotFound)
-                    await EnsureSuccessAsync(file, ct);
+                {
+                    using (file)
+                        await EnsureSuccessAsync(file, ct);
+                }
             }
             catch (HttpRequestException) when (attempt < MaxAttempts && file is null) { }
             var delay = RetryDelay(file, attempt);
@@ -96,6 +108,16 @@ public sealed class OneDriveClient(HttpClient http, Func<OneDriveOptions> option
 
     private async Task UploadLargeAsync(string localFile, long size, string path, CancellationToken ct)
     {
+        for (var attempt = 1; !await UploadInPartsAsync(localFile, size, path, ct); attempt++)
+        {
+            if (attempt == MaxAttempts)
+                throw new HttpRequestException($"OneDrive lost the upload of {path} {MaxAttempts} times.");
+        }
+    }
+
+    /// <summary>Sends a file part by part. False when OneDrive forgot the upload on the way, so that it has to start over.</summary>
+    private async Task<bool> UploadInPartsAsync(string localFile, long size, string path, CancellationToken ct)
+    {
         string uploadUrl;
         using (var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, ItemUrl(path, "createUploadSession"))
         {
@@ -110,17 +132,46 @@ public sealed class OneDriveClient(HttpClient http, Func<OneDriveOptions> option
         var buffer = new byte[UploadPartSize];
         for (long offset = 0; offset < size;)
         {
+            file.Position = offset;
             var count = await file.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct);
             var from = offset;
+            // The address is pre-signed. OneDrive answers 401 if the access token is sent along.
             using var response = await RetryAsync(() =>
             {
                 var content = new ByteArrayContent(buffer, 0, count);
                 content.Headers.ContentRange = new ContentRangeHeaderValue(from, from + count - 1, size);
                 return http.SendAsync(new HttpRequestMessage(HttpMethod.Put, uploadUrl) { Content = content }, ct);
             }, ct);
-            await EnsureSuccessAsync(response, ct);
-            offset += count;
+            switch (response.StatusCode)
+            {
+                case HttpStatusCode.NotFound:
+                    return false;
+                case HttpStatusCode.RequestedRangeNotSatisfiable:
+                    // OneDrive has this part already: its answer to an earlier try was lost on the way.
+                    if (await NextExpectedAsync(uploadUrl, ct) is not { } next || next <= offset)
+                        return false;
+                    offset = next;
+                    break;
+                default:
+                    await EnsureSuccessAsync(response, ct);
+                    offset += count;
+                    break;
+            }
         }
+        return true;
+    }
+
+    /// <summary>Asks where a large upload has to carry on. Null when OneDrive no longer knows the upload.</summary>
+    private async Task<long?> NextExpectedAsync(string uploadUrl, CancellationToken ct)
+    {
+        using var response = await RetryAsync(() => http.GetAsync(uploadUrl, ct), ct);
+        if (!response.IsSuccessStatusCode)
+            return null;
+        var status = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        if (!status.TryGetProperty("nextExpectedRanges", out var ranges) || ranges.GetArrayLength() == 0)
+            return null;
+        // A range reads "26-" or "26-100".
+        return long.TryParse(ranges[0].GetString()?.Split('-')[0], out var start) ? start : null;
     }
 
     private async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> create, CancellationToken ct)
@@ -148,7 +199,7 @@ public sealed class OneDriveClient(HttpClient http, Func<OneDriveOptions> option
         }
     }
 
-    private static async Task<HttpResponseMessage> RetryAsync(Func<Task<HttpResponseMessage>> send, CancellationToken ct)
+    private async Task<HttpResponseMessage> RetryAsync(Func<Task<HttpResponseMessage>> send, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -166,8 +217,8 @@ public sealed class OneDriveClient(HttpClient http, Func<OneDriveOptions> option
         }
     }
 
-    private static TimeSpan RetryDelay(HttpResponseMessage? response, int attempt) =>
-        response?.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(Math.Pow(2, attempt - 1) / 2);
+    private TimeSpan RetryDelay(HttpResponseMessage? response, int attempt) =>
+        response?.Headers.RetryAfter?.Delta ?? RetryPause * Math.Pow(2, attempt - 1);
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
     {

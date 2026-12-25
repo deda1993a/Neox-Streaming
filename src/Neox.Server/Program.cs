@@ -37,7 +37,7 @@ services.AddSingleton<IDownloadLogger>(sp => sp.GetRequiredService<DownloadLogWr
 services.AddHostedService(sp => sp.GetRequiredService<DownloadLogWriter>());
 services.AddSingleton(sp => new ChunkStore(
     sp.GetRequiredService<IChunkSource>(), sp.GetRequiredService<ActivityGate>(), sp.GetRequiredService<IDownloadLogger>(),
-    sp.GetRequiredService<SettingsStore>().Get<CacheSettings>, TimeProvider.System, Path.Combine(dataFolder, "chunks")));
+    sp.GetRequiredService<SettingsStore>().Get<CacheSettings>, sp.GetRequiredService<TimeProvider>(), Path.Combine(dataFolder, "chunks")));
 services.AddSingleton<ReadAhead>();
 services.AddHostedService<Housekeeper>();
 
@@ -77,9 +77,11 @@ services.AddRazorPages(pages => pages.Conventions.AuthorizeFolder("/Admin", Acco
 services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Ten tries at a password a minute from one address. The key of that limit must differ from the key
+    // of everything else, also for a request that comes without an address.
     limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         HttpMethods.IsPost(context.Request.Method) && context.Request.Path.StartsWithSegments("/login")
-            ? RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "",
+            ? RateLimitPartition.GetFixedWindowLimiter($"login {context.Connection.RemoteIpAddress}",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) })
             : RateLimitPartition.GetNoLimiter(""));
 });
@@ -125,3 +127,6 @@ static Func<OneDriveOptions> DriveOptions(IServiceProvider sp) => () =>
     var config = sp.GetRequiredService<IConfiguration>().GetSection("OneDrive"); // For national clouds and tests.
     return defaults with { Authority = config["Authority"] ?? defaults.Authority, GraphUrl = config["GraphUrl"] ?? defaults.GraphUrl };
 };
+
+/// <summary>The server's entry point, named so that tests can start the whole server inside themselves.</summary>
+public partial class Program;
