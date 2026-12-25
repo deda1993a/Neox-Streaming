@@ -23,6 +23,22 @@ let current = null;
 let ahead = 0; // How far the server's clock is ahead of this device's, in milliseconds.
 let timer = 0;
 
+// The date in the channel's time zone, or with only a weekday asked for, the name of the day.
+const day = (date, format) => {
+    try {
+        return date.toLocaleDateString(format ? [] : 'en-CA', { ...format, timeZone: root.dataset.zone });
+    } catch {
+        return date.toLocaleDateString(format ? [] : 'en-CA', format);
+    }
+};
+
+// "at 8:00 PM", with the day in front when that is not today.
+const when = date => {
+    const then = new Date(date);
+    const today = day(then) === day(new Date(Date.now() + ahead));
+    return today ? `at ${clock(then)}` : `on ${day(then, { weekday: 'long' })} at ${clock(then)}`;
+};
+
 // Where the programme is right now, in seconds from its start.
 const livePosition = () => (Date.now() + ahead - Date.parse(current.start)) / 1000;
 
@@ -45,11 +61,11 @@ async function refresh() {
         if (current)
             player.load(current.mediaId, { startAt: livePosition() });
         else
-            player.showMessage(state.next ? `Nothing is on right now. ${state.next.title} starts at ${clock(state.next.start)}.` : 'Nothing is on right now.');
+            player.showMessage(state.next ? `Nothing is on right now. ${state.next.title} starts ${when(state.next.start)}.` : 'Nothing is on right now.');
     }
     title.textContent = current?.title ?? channel;
     times.textContent = current ? `${clock(current.start)} to ${clock(current.end)}${current.isRepeat ? ' · Repeat' : ''}` : '';
-    next.textContent = state.next ? `Next at ${clock(state.next.start)}: ${state.next.title}` : '';
+    next.textContent = state.next ? `Next ${when(state.next.start)}: ${state.next.title}` : '';
 
     // Look again when the programme changes, and now and then in case the admin changed the plan.
     const change = Math.min(...[current?.end, state.next?.start].filter(Boolean).map(t => Date.parse(t) - Date.now() - ahead));
