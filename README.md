@@ -46,8 +46,8 @@ first time: choose **More info**, then **Run anyway**.
 
 - .NET 10 SDK, to build it or to run it from the source. The ready-to-run builds need no .NET.
 - PostgreSQL. It was built and tested with version 16.
-- ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built and tested
-  with ffmpeg 6.1. The server does not need ffmpeg.
+- ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built with
+  ffmpeg 6.1, and its tests pass with ffmpeg 8.0 as well. The server does not need ffmpeg.
 - A Microsoft account with OneDrive, and a free app registration with Microsoft (below).
   To try things out without OneDrive, the server can also read the chunks from a folder of its own.
 
