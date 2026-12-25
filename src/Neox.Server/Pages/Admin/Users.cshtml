@@ -1,0 +1,103 @@
+@page "/admin/users"
+@model Neox.Server.Pages.Admin.UsersModel
+@{
+    ViewData["Title"] = "Users";
+}
+<h1>Users</h1>
+<table>
+    <thead><tr><th>Name</th><th>Role</th><th>Login</th><th>Stream link</th><th>New password</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var user in Model.Users)
+        {
+            var self = user.Id == User.UserId();
+            <tr>
+                <td>@user.Name@(self ? " (you)" : "")</td>
+                <td>
+                    <form method="post" asp-page-handler="Role" class="row">
+                        <input type="hidden" name="id" value="@user.Id">
+                        <input type="hidden" name="admin" value="@(user.IsAdmin ? "false" : "true")">
+                        <span>@(user.IsAdmin ? "Admin" : "Viewer")</span>
+                        @if (!self)
+                        {
+                            <button class="link">@(user.IsAdmin ? "Make viewer" : "Make admin")</button>
+                        }
+                    </form>
+                </td>
+                <td>
+                    @if (Model.IsLoggedIn(user.Id))
+                    {
+                        <form method="post" asp-page-handler="LogOut" class="row" data-confirm="@(self ? "Log yourself out on every device?" : $"Log {user.Name} out on every device? Their stream link stops at once.")">
+                            <input type="hidden" name="id" value="@user.Id">
+                            <span>Logged in</span>
+                            <button class="link">Log out</button>
+                        </form>
+                    }
+                    else
+                    {
+                        <span class="muted">Logged out</span>
+                    }
+                </td>
+                <td>
+                    @if (user.StreamKey is null)
+                    {
+                        <span class="muted">None</span>
+                    }
+                    else
+                    {
+                        <form method="post" asp-page-handler="StreamLink" class="row" data-confirm="Give @user.Name a new stream link? The old one stops working at once.">
+                            <input type="hidden" name="id" value="@user.Id">
+                            <span>@(Model.IsPlaying(user.Id) ? "Playing now" : "Has one")</span>
+                            <button class="link">New link</button>
+                            <button class="link" name="remove" value="true">Remove</button>
+                        </form>
+                    }
+                </td>
+                <td>
+                    <form method="post" asp-page-handler="Password" class="row">
+                        <input type="hidden" name="id" value="@user.Id">
+                        <input name="password" type="password" autocomplete="new-password" minlength="@Accounts.MinPasswordLength" required aria-label="New password for @user.Name">
+                        <button class="secondary">Set</button>
+                    </form>
+                </td>
+                <td class="actions">
+                    @if (!self)
+                    {
+                        <form method="post" asp-page-handler="Delete" data-confirm="Delete the user @user.Name?">
+                            <input type="hidden" name="id" value="@user.Id">
+                            <button class="link">Delete</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+<form method="post" asp-page-handler="Access" class="card">
+    <h2>Logins and stream links</h2>
+    <label>
+        A login ends after this many hours without activity
+        <input type="number" name="hours" value="@Model.Access.LoginHours.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+               min="@AccessSettings.MinLoginHours.ToString(System.Globalization.CultureInfo.InvariantCulture)" max="@AccessSettings.MaxLoginHours" step="0.25" required>
+        <small>Using the site and watching through a stream link both count as activity. After that time the user has to log in again.</small>
+    </label>
+    <label class="check">
+        <input type="checkbox" name="streamLinks" value="true" checked="@Model.Access.StreamLinks">
+        <span>
+            Allow stream links
+            <small>
+                Each user can then make a personal address in their settings that plays the TV channel in an IPTV app on a TV, in VLC or in Kodi.
+                It only plays while that user is logged in here, and the server only downloads for it while a player is reading the stream.
+            </small>
+        </span>
+    </label>
+    <button>Save</button>
+</form>
+<form method="post" asp-page-handler="Add" class="card">
+    <h2>Add a user</h2>
+    <div class="row">
+        <label>Name <input name="name" required maxlength="64" autocomplete="off"></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" minlength="@Accounts.MinPasswordLength" required></label>
+    </div>
+    <label class="check"><input type="checkbox" name="admin" value="true"><span>Admin</span></label>
+    <button>Add user</button>
+</form>

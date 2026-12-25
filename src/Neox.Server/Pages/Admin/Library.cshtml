@@ -1,0 +1,84 @@
+@page "/admin/library"
+@model Neox.Server.Pages.Admin.LibraryModel
+@{
+    ViewData["Title"] = "Library";
+    var scan = Model.Scan;
+}
+@if (scan.Running)
+{
+    <meta http-equiv="refresh" content="2">
+}
+<h1>Library</h1>
+<form method="post" asp-page-handler="Scan" class="row">
+    <button disabled="@scan.Running">Look for new titles</button>
+    <span class="muted" role="status">@scan.Message</span>
+</form>
+@if (scan.Problems.Count > 0)
+{
+    <ul class="problems">
+        @foreach (var problem in scan.Problems)
+        {
+            <li>@problem</li>
+        }
+    </ul>
+}
+@if (Model.Missing.Count > 0)
+{
+    <form method="post" asp-page-handler="RemoveMissing" class="row">
+        <span>@Model.Missing.Count @(Model.Missing.Count == 1 ? "title is" : "titles are") no longer in the storage.</span>
+        <button class="secondary">Remove from the library</button>
+    </form>
+}
+@if (Model.Titles.Count == 0)
+{
+    <p class="empty">The library is empty. Cut videos with the chunker app, upload them, then look for new titles.</p>
+}
+else
+{
+    <table>
+        <thead><tr><th>Title</th><th>Length</th><th>Video</th><th>In the video library</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var group in Model.Titles.GroupBy(t => t.Series))
+            {
+                @if (group.Key is not null)
+                {
+                    <tr class="group">
+                        <th colspan="5">
+                            <form method="post" asp-page-handler="Rename" class="row">
+                                <input type="hidden" name="id" value="@group.First().SeriesId">
+                                <input name="name" value="@group.Key" aria-label="Name of the series" required maxlength="200">
+                                <button class="secondary">Rename series</button>
+                            </form>
+                        </th>
+                    </tr>
+                }
+                else
+                {
+                    <tr class="group"><th colspan="5">Movies</th></tr>
+                }
+                @foreach (var title in group)
+                {
+                    <tr>
+                        <td>
+                            @(group.Key is null ? "" : $"S{title.Season:D2}E{title.Episode:D2} ")@title.Title
+                            @if (Model.Missing.Contains(title.Id))
+                            {
+                                <span class="tag warn">Not in the storage</span>
+                            }
+                        </td>
+                        <td>@Format.Length(title.Duration)</td>
+                        <td>@title.Video</td>
+                        <td>@(title.ShowInVod ? "Yes" : "No, TV only")</td>
+                        <td class="actions">
+                            <a href="/admin/title?id=@title.Id">Edit</a>
+                            <form method="post" asp-page-handler="Remove" data-confirm="Remove &quot;@title.Title&quot; from the library? Its files stay in the storage, so the next search adds it again unless you delete its folder there.">
+                                <input type="hidden" name="id" value="@title.Id">
+                                <button class="link">Remove</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+}

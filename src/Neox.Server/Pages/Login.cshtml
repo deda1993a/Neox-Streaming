@@ -1,0 +1,15 @@
+@page "/login"
+@model LoginModel
+@{
+    ViewData["Title"] = "Log in";
+}
+<form method="post" class="card narrow">
+    <h1>Log in</h1>
+    @if (Model.Failed)
+    {
+        <p class="error" role="alert">The name or the password is wrong.</p>
+    }
+    <label>Name <input name="name" value="@Model.Name" autocomplete="username" required autofocus></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Log in</button>
+</form>

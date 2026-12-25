@@ -1,0 +1,22 @@
+@page "/series/{id:int}"
+@model SeriesModel
+@{
+    ViewData["Title"] = Model.Name;
+}
+<h1>@Model.Name</h1>
+@foreach (var season in Model.Seasons)
+{
+    <h2>Season @season.Key</h2>
+    <ol class="episodes">
+        @foreach (var episode in season)
+        {
+            <li>
+                <a href="/watch/@episode.Id">
+                    <span class="number">@episode.Episode</span>
+                    <strong>@episode.Title</strong>
+                    <span class="muted">@Format.Length(episode.DurationSeconds)</span>
+                </a>
+            </li>
+        }
+    </ol>
+}

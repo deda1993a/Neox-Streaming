@@ -1,1 +1,333 @@
-# Neox-Streaming
+# Neox Streaming
+
+A streaming platform for your own videos, written in C# for .NET 10. It has a live TV channel whose
+programme the admin sets up, and a video library (VOD) beside it. The videos sit in OneDrive as chunks.
+The server fetches a chunk only when a viewer needs it, and only while somebody is logged in.
+
+Nothing is ever compressed again. A chunk holds the video and the sound exactly as they were in the
+source file, so what a viewer sees is the original quality.
+
+## What is in here
+
+| Folder | What it is |
+| --- | --- |
+| `src/Neox.Server` | The website: player, video library, TV channel with its guide, admin pages, stream links |
+| `src/Neox.Chunker` | Window app that cuts videos into chunks and uploads them to OneDrive |
+| `src/Neox.Chunker.Cli` | The same as a command, `neox-chunk` |
+| `src/Neox.Chunker.Core` | The cutting and uploading that both chunker apps share |
+| `src/Neox.Shared` | The manifest of a title and the OneDrive client, used by server and chunker |
+| `tools/softdec` | Builds the video decoder that the player runs for DVD and VC-1 video |
+| `tools/filler` | Makes the still picture that a stream link shows while nothing is on |
+| `tests` | The automated tests |
+
+How the parts work together:
+
+1. The chunker cuts a video file into chunks of about six seconds and writes a `manifest.json` beside them.
+   It uploads that folder to OneDrive.
+2. The admin lets the server look for new titles. The server reads only the manifests.
+3. A viewer plays a title or the TV channel. The browser asks the server for one chunk after the other,
+   the server fetches each from OneDrive, and the player joins them without a break.
+
+## What you need
+
+- .NET 10 SDK
+- PostgreSQL. It was built and tested with version 16.
+- ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built and tested
+  with ffmpeg 6.1. The server does not need ffmpeg.
+- A Microsoft account with OneDrive, and a free app registration with Microsoft (below).
+  To try things out without OneDrive, the server can also read the chunks from a folder of its own.
+
+## Set up the server
+
+### 1. Database
+
+```sh
+sudo -u postgres psql -c "create role neox login password 'choose-a-password'" -c "create database neox owner neox"
+```
+
+The server creates its tables itself when it starts, and updates them after an upgrade.
+
+### 2. Start it
+
+```sh
+cd src/Neox.Server
+export ConnectionStrings__Neox="Host=localhost;Database=neox;Username=neox;Password=choose-a-password"
+export Admin__Password="the-first-admin-password"
+export ASPNETCORE_URLS="http://0.0.0.0:5080"
+dotnet run -c Release
+```
+
+On Windows set the same three values with `$env:Name = "value"` in PowerShell, or put the connection
+string into `appsettings.json`.
+
+| Setting | What it does |
+| --- | --- |
+| `ConnectionStrings__Neox` | The PostgreSQL database |
+| `Admin__Password` | Password of the first user, `admin`. It is only used while there is no user yet. Without it the server makes one up and writes it into its log once. |
+| `DataFolder` | Where the server keeps chunks for a while, the channel logo and its keys. Default: `data` beside the program |
+| `ASPNETCORE_URLS` | The address the server listens on |
+
+To install it somewhere, `dotnet publish src/Neox.Server -c Release -o /opt/neox` and start
+`dotnet Neox.Server.dll` in that folder.
+
+On the very first start the server's log shows one failed database command that reads from
+`__EFMigrationsHistory`. It is harmless: the server looks for a table that it then creates. The warning
+that a key "may be persisted to storage in unencrypted form" is expected too. Those keys are in the data
+folder and protect the logins and the stored OneDrive sign-in, so keep that folder private and keep it
+when you move the server.
+
+### 3. Register an app with Microsoft
+
+OneDrive only talks to apps that Microsoft knows. Registering one is free and takes a few minutes.
+You need it once, and the server and the chunker use the same one.
+
+1. Open the [Microsoft Entra admin center](https://entra.microsoft.com) and go to
+   **Entra ID**, **App registrations**, **New registration**.
+2. Give it a name. Under **Supported account types** choose
+   **Any Entra ID Tenant + Personal Microsoft accounts** (or **Personal accounts only**). Select **Register**.
+3. Copy the **Application (client) ID** from the overview page. That is the client id that the server and the chunker ask for.
+4. Under **Manage**, **Authentication**, set **Allow public client flows** to **Yes** and save.
+   (It is under "Advanced settings". Both apps sign in with a code that you enter on a Microsoft page, and that needs this switch.)
+
+No redirect address, no secret and no API permission has to be added. When you sign in, the server asks
+for permission to read your files (`Files.Read`) and the chunker for permission to read and write them
+(`Files.ReadWrite`).
+
+If Microsoft says that apps can no longer be created outside a directory, your Microsoft account has no
+directory yet. Creating a free Azure account gives it one.
+
+These steps follow Microsoft's pages
+[Register an application](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app) and
+[Desktop app that calls web APIs: App registration](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-overview)
+as they were in December 2026. Microsoft renames things there from time to time.
+
+### 4. Connect the storage
+
+Log in as `admin` and open **Admin**, **Storage**.
+
+- Enter the client id, choose the account type you registered, and name the OneDrive folder that holds
+  the titles (default `Neox`). Save, then **Connect OneDrive**: the page shows a code and a Microsoft
+  address. Open it, enter the code and sign in with the account that holds the videos.
+- Or choose **A folder on this server** and name a folder that the chunker wrote into.
+
+The same page sets how much space chunks may take on the server (default 20 GB), how long they stay for
+viewers with quick jumps (default 6 hours), how many chunks are fetched ahead, and how long the download
+log is kept (default 90 days).
+
+### 5. Add videos, then set up the channel
+
+- **Admin**, **Library**, **Look for new titles** finds what the chunker uploaded. Titles can be renamed,
+  hidden from the video library, or removed.
+- **Admin**, **Channel**: the channel's name, the time zone of the programme, and the logo
+  (PNG, WebP, GIF or JPEG, with corner and opacity). Each viewer can switch the logo off for themselves.
+- **Admin**, **TV programme**: add slots. A slot is on certain days of the week, or on one date.
+  - A **series slot** has its own time and continues with the next episode at every showing.
+  - A **slot for one title** shows a film.
+  - A **repeat slot** shows again what another slot showed last, for example a morning repeat of the
+    evening episode.
+
+  A programme that is still running when the next slot starts is cut off there. The **Guide** shows the
+  result for the next seven days.
+- **Admin**, **Users**: add viewers and admins, set passwords, log somebody out, and set after how many
+  hours without activity a login ends (default 24).
+- **Admin**, **Download log** lists every chunk that was fetched: when, for whom, which title and file,
+  how large, how long it took, and why. Tries that were refused are listed too.
+
+## Cut and upload videos
+
+Both chunker apps do the same thing.
+
+```sh
+dotnet run --project src/Neox.Chunker                     # the window app
+dotnet run --project src/Neox.Chunker.Cli -- --help       # the command
+```
+
+In the window app, add or drop video files, check the titles that it read from the file names, choose
+the folder for the chunks, and press **Start**. With **Upload to OneDrive** ticked it asks you once to
+sign in with a code, and uploads every title after cutting it.
+
+```sh
+neox-chunk "My Show S01E02.mkv" "My Film (2019).mkv" --out chunks
+neox-chunk "My Film (2019).mkv" --out chunks --upload --client-id 00000000-0000-0000-0000-000000000000
+```
+
+`dotnet publish src/Neox.Chunker.Cli -c Release -o chunker` makes the `neox-chunk` program. To hand the
+window app to somebody without .NET:
+`dotnet publish src/Neox.Chunker -c Release -r win-x64 --self-contained -o chunker`
+(or `linux-x64`, `osx-arm64`), and put `ffmpeg` and `ffprobe` into that folder.
+
+What the chunker does with a file:
+
+- **Video** is copied, never compressed again. Chunks start at key frames, so they run six seconds or a
+  little longer. The length can be changed.
+- **Every sound track** is copied as it is. Beside every track that is not AAC already (AC-3, DTS,
+  TrueHD, FLAC and others) it adds an AAC copy, for the browsers and TVs that can't play the original.
+  That copy is the only thing the chunker ever encodes, and it can be switched off.
+- **Every subtitle** is kept as it was. Text subtitles also get a WebVTT version for the browser.
+  Picture subtitles, the kind that DVDs and Blu-rays carry, stay as they are and the player draws them.
+- The **title, series, season and episode** are read from the file name: `My Show S01E02.mkv`,
+  `My.Show.1x02.mkv`, `My Film (2019).mkv`. All of it can be changed before cutting.
+- A poster picture is taken from the video.
+
+Each title becomes one folder: `manifest.json`, `poster.jpg`, `v/` with the video chunks, `a0/`, `a1/`
+with the sound tracks (`a0c/` is the AAC copy of `a0`), and the subtitle files. On upload the manifest
+goes last, so the server never sees a title that is only half there.
+
+Rip discs into Matroska files first, for example with MakeMKV. A `.vob` file taken straight from a DVD
+works for picture and sound, but it does not carry the colours of the subtitles, and ffmpeg often does
+not find subtitles in it at all.
+
+## Watching in the browser
+
+The player shows the full running time of a title, lets the viewer jump anywhere, and offers every
+sound track and subtitle of the source file.
+
+- **Video that browsers decode** (H.264 everywhere, HEVC and AV1 where the device can) plays through the
+  browser's own decoder.
+- **DVD video (MPEG-2), MPEG-1 and VC-1** are decoded by the player itself, with FFmpeg's decoders
+  compiled to WebAssembly. That works in any current browser, but it uses the processor: on one core of
+  a 2.1 GHz Xeon the decoder did about 940 pictures a second for DVD video and about 230 for full HD
+  MPEG-2 at 20 Mbit/s. HD VC-1 is heavier and was not measured. When a device can't keep up, the player
+  leaves out pictures that no other picture needs. Interlaced video is shown with its two fields blended.
+- **Sound**: the player offers each track in a form the browser can play, the original where it can and
+  otherwise the AAC copy.
+- **Subtitles**: text subtitles, and the picture subtitles of DVDs (VobSub) and Blu-rays (PGS).
+  Other picture subtitles, such as those of TV recordings, are kept in the title's folder but not shown.
+- **Quick jumps** is a switch for each viewer. With it the server keeps the chunks near the viewer's
+  position, and those already watched, for some hours, so jumping back and forth is fast. Without it a
+  chunk is deleted from the server two minutes after its last use.
+
+The TV page plays what the guide says is on, at the position it is at right now.
+
+## Stream links for TVs and other players
+
+A viewer can make a personal stream link under **Settings**. It plays the TV channel in an IPTV app on
+a smart TV, in VLC, Kodi and similar players. The TV or player decodes the video itself, so DVD and VC-1
+video cost the server and the browser nothing there.
+
+| Address | For |
+| --- | --- |
+| `/stream/<key>/channels.m3u` | IPTV apps: the channel with its logo and the address of its guide |
+| `/stream/<key>/tv.m3u8` | VLC, Kodi and most players |
+| `/stream/<key>/tv.ts` | A plain, endless stream, for players that take nothing else |
+| `/stream/<key>/guide.xml` | The programme guide in XMLTV form, which the first address points to |
+
+- A player that opens the link starts at what is on at that moment, as the TV page does.
+- The link only plays while its user is logged in on the website. Logging out switches it off at once,
+  on every browser of that user. The channel list and the guide stay readable with the key.
+- While no player reads the stream, the server downloads nothing for it. It stops about a minute after
+  the last request.
+- Watching through the link counts as activity, so the login does not end under a running stream.
+- The viewer or an admin can make a new link, which ends the old one, or remove it. An admin can switch
+  stream links off for everybody under **Admin**, **Users**.
+- What is fetched for a link is in the download log under the user's name, marked as a stream link.
+- Between programmes the link shows a still picture, so players don't give up. A changed programme
+  reaches a running stream after about half a minute.
+- The link carries the picture and up to six sound tracks. Subtitles are on the website only.
+
+The sound setting of the link decides what the player gets:
+
+| Setting | Sound |
+| --- | --- |
+| Original sound, but the AAC copy in place of DTS | The default. Works on most TVs |
+| Always the original sound | For VLC, Kodi and other players that decode everything |
+| AAC wherever there is a copy | For players that only decode AAC |
+
+Sound that a stream of this kind can't carry (TrueHD, FLAC, Opus and others) is always replaced by its
+AAC copy. Video in AV1 or VP9 is not carried: such a programme shows the still picture on the link.
+
+About Samsung TVs from 2018: Samsung's
+[2018 TV Video Specifications](https://developer.samsung.com/tv/develop/specifications/media-specifications/2018-tv-video-specifications)
+list MPEG-2, VC-1, H.264 and HEVC video and AC-3, Dolby Digital Plus and AAC sound, and say that DTS is
+not supported. That is why the default sound setting swaps DTS for the AAC copy.
+
+## When the server downloads
+
+- A chunk is fetched from OneDrive only for a viewer who is logged in and active: the site is open in a
+  browser, or a player reads that user's stream link. About two and a half minutes after the last sign
+  of life, or at once after a logout, nothing is fetched for that user any more.
+- When nobody is active, the server asks OneDrive for nothing at all, not even for the library search.
+- Every download is written to the log, and so is every try that was refused.
+- The server is not a second store of the videos. Chunks stay two minutes after their last use, or for
+  the hours set for quick jumps, within the space set on the storage page.
+
+## Putting it on the internet
+
+Run the server behind a reverse proxy that adds HTTPS, such as Caddy or nginx.
+
+- Let the server listen on the local address only (`ASPNETCORE_URLS=http://127.0.0.1:5080`) and set
+  `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`. The server then believes the proxy about the visitor's
+  address and about HTTPS. Only set it when the server can't be reached around the proxy, because it
+  believes anybody who sends those headers. The limit of ten password tries a minute counts by address,
+  so it needs this to tell visitors apart.
+- The proxy has to pass the `Host` header on, so that the stream links on the settings page show the
+  public address.
+- For the plain stream (`tv.ts`) switch off response buffering in the proxy and allow long responses.
+
+For a Microsoft national cloud, `OneDrive__Authority` and `OneDrive__GraphUrl` replace the sign-in and
+Graph addresses.
+
+## Development
+
+```sh
+dotnet build Neox.slnx
+dotnet test                                                              # 126 tests, 32 more need a database
+NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 158
+node --test tests/js/*.test.mjs                                          # 8 tests of the subtitle pictures
+```
+
+- `NEOX_TEST_DB` names a PostgreSQL server and a role that may create databases. Each test class makes
+  its own database and drops it afterwards.
+- Tests that need ffmpeg are skipped where it is not installed. The subtitle tests need Node 20 or later.
+- OneDrive is tested against a stand-in that was built from Microsoft's documentation and runs inside the tests.
+- The window app is built with Avalonia, which sends build statistics unless `AVALONIA_TELEMETRY_OPTOUT=1` is set.
+- `dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/Neox.Server` adds a database change.
+- `tools/softdec/build.sh` builds `softdec.wasm` again. It needs Emscripten and downloads the FFmpeg source.
+- `tools/filler/make.sh [picture.png]` makes the still picture of the stream links again, from your own picture if you give one.
+
+## What was checked, and what was not
+
+Checked with the automated tests and by hand:
+
+- The chunks hold the source's compressed pictures and sound byte for byte, for H.264, MPEG-2 and several
+  sound formats. The player's own decoder gives the same pictures as ffmpeg, bit for bit, for MPEG-2 and VC-1.
+- Titles and the TV channel play in headless Chromium without a gap between chunks, with jumps, sound
+  tracks, text subtitles and picture subtitles. The picture subtitles are drawn the same as ffmpeg draws them.
+- A stream link played a whole run of ten programmes in VLC, and every picture and sound frame of that
+  run decoded without an error.
+- Logging out stops the stream link and all downloads, nothing is downloaded while nobody is logged in,
+  and every download is in the log.
+- OneDrive sign-in, download and upload, including expired sign-ins, errors and interrupted uploads,
+  against the stand-in.
+
+Not checked, because it was not possible here:
+
+- **A real Samsung TV**, or any other TV. The stream link was only played in VLC and read by ffmpeg.
+- **Microsoft's real services.** Sign-in, OneDrive download and upload ran only against the stand-in.
+- **Real discs.** Every test video was made with ffmpeg. ffmpeg can't make VC-1 video, so VC-1 was tested
+  with a small clip that was put together by hand around a real VC-1 picture. Subtitles of real DVDs and
+  Blu-rays were not tried, and neither were DVDs whose pictures are stored as two separate fields.
+- **Browsers other than Chromium**, and phones.
+- **HD VC-1 speed** in the player, and long runs with many viewers at once.
+- The OneDrive sign-in and upload **inside the window app**. The same code ran through the tests, and the
+  window app cut videos on a test screen.
+
+## If something does not work
+
+- **A title shows "This browser can't play … video"**: the browser has no decoder for it. HEVC, for
+  example, only plays where the device supports it. The stream link is the way around it on a TV.
+- **The library search finds nothing**: it only works while you are logged in, and it skips folders
+  without a `manifest.json`, which is what a running upload looks like.
+- **Downloads fail with 401 while the library search still works**: look at Microsoft's service status
+  before anything else. On 12 and 13 November 2026 an outage at Microsoft did exactly that to OneDrive.
+- **OneDrive is disconnected after a long time without viewers**: Microsoft can end a sign-in that was
+  not used for months. Connect again on the storage page.
+
+## Software from others
+
+- [hls.js](https://github.com/video-dev/hls.js) 1.7.5, Apache License 2.0, in `src/Neox.Server/wwwroot/lib/hls`.
+- `softdec.wasm` holds the MPEG-1, MPEG-2 and VC-1 decoders of [FFmpeg](https://ffmpeg.org) 8.0.1, under the
+  GNU Lesser General Public License 2.1 or later. Its notice and the licence are in
+  `src/Neox.Server/wwwroot/lib/softdec`, and `tools/softdec/build.sh` builds it again from the source.
+- The chunker runs the ffmpeg that is installed on the computer. It does not contain it.
+- NuGet packages: Entity Framework Core and Npgsql for the database, Avalonia for the window app, xunit for the tests.

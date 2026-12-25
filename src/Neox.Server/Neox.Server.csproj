@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Neox.Shared\Neox.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The still clip that stream links show while nothing is on. tools/filler/make.sh makes it. -->
+    <EmbeddedResource Include="Streaming\Filler\*.mp4;Streaming\Filler\*.m4s" LogicalName="Filler.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

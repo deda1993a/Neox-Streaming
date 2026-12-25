@@ -1,0 +1,56 @@
+@page "/admin/channel"
+@model Neox.Server.Pages.Admin.ChannelModel
+@{
+    ViewData["Title"] = "Channel";
+    var channel = Model.Channel;
+}
+<h1>Channel</h1>
+<form method="post" class="card">
+    <label>Name <input name="name" value="@channel.Name" required maxlength="60"></label>
+    <label>
+        Time zone of the programme
+        <select name="timeZone">
+            @foreach (var zone in TimeZoneInfo.GetSystemTimeZones())
+            {
+                <option value="@zone.Id" selected="@(zone.Id == channel.Zone.Id)">@zone.DisplayName</option>
+            }
+        </select>
+    </label>
+    <button>Save</button>
+</form>
+<form method="post" asp-page-handler="Logo" enctype="multipart/form-data" class="card">
+    <h2>Logo on TV</h2>
+    @if (channel.LogoVersion is not null)
+    {
+        <p><img class="logo-preview" src="/api/tv/logo?v=@channel.LogoVersion" alt="The current logo"></p>
+    }
+    else
+    {
+        <p class="muted">There is no logo yet.</p>
+    }
+    <label>
+        Picture
+        <input type="file" name="picture" accept="image/png,image/webp,image/gif,image/jpeg">
+        <small>PNG, WebP, GIF or JPEG, up to 2 MB. A PNG with a transparent background looks best.</small>
+    </label>
+    <div class="row">
+        <label>
+            Corner
+            <select name="corner">
+                <option value="TopRight" selected="@(channel.LogoCorner == LogoCorner.TopRight)">Top right</option>
+                <option value="TopLeft" selected="@(channel.LogoCorner == LogoCorner.TopLeft)">Top left</option>
+                <option value="BottomRight" selected="@(channel.LogoCorner == LogoCorner.BottomRight)">Bottom right</option>
+                <option value="BottomLeft" selected="@(channel.LogoCorner == LogoCorner.BottomLeft)">Bottom left</option>
+            </select>
+        </label>
+        <label>Opacity, percent <input type="number" name="opacity" min="10" max="100" value="@channel.LogoOpacity"></label>
+    </div>
+    <div class="row">
+        <button>Save logo</button>
+        @if (channel.LogoVersion is not null)
+        {
+            <button class="secondary" asp-page-handler="RemoveLogo" formnovalidate>Remove logo</button>
+        }
+    </div>
+    <p class="muted">Each viewer can turn the logo off in the TV player or in their settings.</p>
+</form>

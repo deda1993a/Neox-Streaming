@@ -1,0 +1,95 @@
+@page "/settings"
+@model SettingsModel
+@{
+    ViewData["Title"] = "Settings";
+}
+<h1>Settings</h1>
+@if (Model.Message is not null)
+{
+    <p class="notice" role="status">@Model.Message</p>
+}
+<form method="post" asp-page-handler="Preferences" class="card">
+    <h2>Playback</h2>
+    <label class="check">
+        <input type="checkbox" name="quickJumps" value="true" checked="@Model.Account.QuickJumps">
+        <span>
+            Quick jumps
+            <small>The server keeps the parts of a video near where you are, and the parts you have watched, for a while. Jumping forward and back is then fast.</small>
+        </span>
+    </label>
+    <label class="check">
+        <input type="checkbox" name="showTvLogo" value="true" checked="@Model.Account.ShowTvLogo">
+        <span>Show the channel logo on TV</span>
+    </label>
+    <button>Save</button>
+</form>
+<section class="card" id="stream">
+    <h2>Stream link for a TV or player</h2>
+    @if (!Model.Access.StreamLinks)
+    {
+        <p class="muted">Stream links are switched off on this server.</p>
+    }
+    else if (Model.Account.StreamKey is null)
+    {
+        <p>
+            A stream link plays the TV channel outside the browser: in an IPTV app on a smart TV, in VLC or in Kodi.
+            The player decodes the video itself, which suits DVD and VC-1 video on devices where the browser is too slow for it.
+        </p>
+        <form method="post" asp-page-handler="StreamLink"><button>Create my stream link</button></form>
+    }
+    else
+    {
+        var address = Model.StreamAddress;
+        <p>
+            The channel plays through these addresses in a player outside the browser. It starts at what is on at that moment, like the TV page.
+            All three are the same stream, and each stands for your account, so keep them to yourself.
+        </p>
+        <label>
+            For an IPTV app: the channel with its logo and programme guide
+            <span class="copy"><input readonly value="@address/channels.m3u" aria-label="Address of the channel list"><button type="button" class="secondary" data-copy>Copy</button></span>
+        </label>
+        <label>
+            For VLC, Kodi and most other players
+            <span class="copy"><input readonly value="@address/tv.m3u8" aria-label="Address of the playlist"><button type="button" class="secondary" data-copy>Copy</button></span>
+        </label>
+        <label>
+            Plain stream, for players that take nothing else
+            <span class="copy"><input readonly value="@address/tv.ts" aria-label="Address of the plain stream"><button type="button" class="secondary" data-copy>Copy</button></span>
+        </label>
+        <p class="muted">
+            The link only plays while you are logged in on this site. Logging out stops it at once, and logs you out on every browser.
+            A login ends after @Model.LoginTime without activity. Watching through the link counts as activity.
+            While no player is reading the stream, the server downloads nothing for it.
+            The link carries the picture and the sound. Subtitles are on this site only.
+        </p>
+        <form method="post" asp-page-handler="StreamSound">
+            <label>
+                Sound
+                <select name="sound">
+                    <option value="Compatible" selected="@(Model.Account.StreamSound == StreamSound.Compatible)">Original sound, but the AAC copy in place of DTS (works on most TVs)</option>
+                    <option value="Original" selected="@(Model.Account.StreamSound == StreamSound.Original)">Always the original sound (for VLC, Kodi and other players that decode everything)</option>
+                    <option value="Aac" selected="@(Model.Account.StreamSound == StreamSound.Aac)">AAC wherever there is a copy (for players that only decode AAC)</option>
+                </select>
+            </label>
+            <button>Save</button>
+        </form>
+        <div class="row">
+            <form method="post" asp-page-handler="StreamLink" data-confirm="Make a new link? The old one stops working at once.">
+                <button class="secondary">Make a new link</button>
+            </form>
+            <form method="post" asp-page-handler="RemoveStreamLink" data-confirm="Remove your stream link? It stops working at once.">
+                <button class="link">Remove the link</button>
+            </form>
+        </div>
+    }
+</section>
+<form method="post" asp-page-handler="Password" class="card">
+    <h2>Password</h2>
+    @if (Model.PasswordError is not null)
+    {
+        <p class="error" role="alert">@Model.PasswordError</p>
+    }
+    <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>New password <input name="password" type="password" autocomplete="new-password" minlength="@Accounts.MinPasswordLength" required></label>
+    <button>Change password</button>
+</form>

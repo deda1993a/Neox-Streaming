@@ -1,0 +1,81 @@
+@page "/admin/storage"
+@model Neox.Server.Pages.Admin.StorageModel
+@{
+    ViewData["Title"] = "Storage";
+    var storage = Model.Storage;
+    var cache = Model.Cache;
+}
+@if (Model.Pending is not null)
+{
+    <meta http-equiv="refresh" content="4">
+}
+<h1>Storage</h1>
+<form method="post" class="card">
+    <h2>Where the videos are</h2>
+    <label class="check">
+        <input type="radio" name="kind" value="OneDrive" checked="@(storage.Kind == StorageKind.OneDrive)">
+        <span>OneDrive</span>
+    </label>
+    <label>
+        Client id of your Microsoft app registration
+        <input name="clientId" value="@storage.ClientId" placeholder="00000000-0000-0000-0000-000000000000">
+        <small>See the README for how to register the app. It takes a few minutes and is free.</small>
+    </label>
+    <div class="row">
+        <label>
+            Account type
+            <select name="tenant">
+                <option value="common" selected="@(storage.Tenant == "common")">Any Microsoft account</option>
+                <option value="consumers" selected="@(storage.Tenant == "consumers")">Personal accounts only</option>
+                <option value="organizations" selected="@(storage.Tenant == "organizations")">Work or school accounts only</option>
+            </select>
+        </label>
+        <label>Folder in OneDrive <input name="oneDriveFolder" value="@storage.OneDriveFolder" required></label>
+    </div>
+    <label class="check">
+        <input type="radio" name="kind" value="Folder" checked="@(storage.Kind == StorageKind.Folder)">
+        <span>A folder on this server <small>For trying things out without OneDrive.</small></span>
+    </label>
+    <label>Folder on this server <input name="localFolder" value="@storage.LocalFolder"></label>
+    <button>Save</button>
+</form>
+@if (storage.Kind == StorageKind.OneDrive)
+{
+    <div class="card">
+        <h2>OneDrive connection</h2>
+        @if (Model.Pending is { } code)
+        {
+            <p>Open <a href="@code.VerificationUri" target="_blank" rel="noopener">@code.VerificationUri</a> and enter this code:</p>
+            <p class="code">@code.UserCode</p>
+            <p class="muted" role="status">Waiting for you to sign in. This page updates by itself.</p>
+        }
+        else if (Model.Connected)
+        {
+            <p>OneDrive is connected. The server can only read files.</p>
+            <form method="post" asp-page-handler="Disconnect"><button class="secondary">Disconnect</button></form>
+        }
+        else
+        {
+            @if (Model.ConnectError is not null)
+            {
+                <p class="error" role="alert">@Model.ConnectError</p>
+            }
+            <p>OneDrive is not connected.</p>
+            <form method="post" asp-page-handler="Connect"><button disabled="@string.IsNullOrWhiteSpace(storage.ClientId)">Connect OneDrive</button></form>
+        }
+    </div>
+}
+<form method="post" asp-page-handler="Cache" class="card">
+    <h2>Chunks on this server</h2>
+    <p class="muted">A chunk is deleted two minutes after its last use. For viewers who turned on quick jumps it stays longer.</p>
+    <div class="row">
+        <label>Most space to use, GB <input type="number" name="maxGigabytes" min="0.5" max="100000" step="0.5" value="@cache.MaxGigabytes.ToString(System.Globalization.CultureInfo.InvariantCulture)"></label>
+        <label>Keep for quick jumps, hours <input type="number" name="keepHours" min="0.1" max="720" step="0.1" value="@cache.KeepHours.ToString(System.Globalization.CultureInfo.InvariantCulture)"></label>
+    </div>
+    <div class="row">
+        <label>Chunks fetched ahead <input type="number" name="chunksAhead" min="0" max="100" value="@cache.ChunksAhead"></label>
+        <label>Chunks fetched ahead with quick jumps <input type="number" name="quickJumpChunksAhead" min="0" max="1000" value="@cache.QuickJumpChunksAhead"></label>
+    </div>
+    <label>Keep the download log for, days <input type="number" name="logDays" min="1" max="3650" value="@cache.LogDays"></label>
+    <button>Save</button>
+</form>

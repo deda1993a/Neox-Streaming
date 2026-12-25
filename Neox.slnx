@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Neox.Chunker.Cli/Neox.Chunker.Cli.csproj" />
+    <Project Path="src/Neox.Chunker.Core/Neox.Chunker.Core.csproj" />
+    <Project Path="src/Neox.Chunker/Neox.Chunker.csproj" />
+    <Project Path="src/Neox.Server/Neox.Server.csproj" />
+    <Project Path="src/Neox.Shared/Neox.Shared.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Neox.Tests/Neox.Tests.csproj" />
+  </Folder>
+</Solution>

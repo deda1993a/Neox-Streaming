@@ -1,0 +1,22 @@
+@page "/admin"
+@model Neox.Server.Pages.Admin.IndexModel
+@{
+    ViewData["Title"] = "Admin";
+}
+<h1>Overview</h1>
+<dl class="facts">
+    <div><dt>Logged in</dt><dd>@Model.LoggedIn</dd></div>
+    <div><dt>On the site or playing now</dt><dd>@Model.Online@(Model.Streams > 0 ? $", {Model.Streams} through a stream link" : "")</dd></div>
+    <div><dt>Titles</dt><dd>@Model.Titles</dd></div>
+    <div><dt>Chunks on this server</dt><dd>@Model.Chunks (@Format.Bytes(Model.ChunkBytes) of @Model.Cache.MaxGigabytes GB)</dd></div>
+    <div><dt>Downloaded in the last 24 hours</dt><dd>@Model.DownloadCount chunks, @Format.Bytes(Model.DownloadBytes)@(Model.DownloadErrors > 0 ? $", {Model.DownloadErrors} failed" : "")</dd></div>
+    <div><dt>Storage</dt><dd>@Model.StorageState</dd></div>
+</dl>
+<p class="muted">
+    @(Model.Online == 0
+        ? "Nobody has the site open or plays through a stream link, so nothing is downloaded from the storage."
+        : "Chunks are downloaded only while somebody is logged in and has the site open, or plays through their stream link.")
+</p>
+<form method="post" asp-page-handler="Empty">
+    <button class="secondary">Delete the chunks on this server</button>
+</form>

@@ -1,0 +1,34 @@
+@page "/admin/title"
+@model Neox.Server.Pages.Admin.TitleModel
+@{
+    ViewData["Title"] = "Edit title";
+}
+<h1>Edit title</h1>
+<form method="post" class="card">
+    <label>Title <input name="Input.Title" value="@Model.Input.Title" required maxlength="300"></label>
+    <label>Description <textarea name="Input.Description" rows="4">@Model.Input.Description</textarea></label>
+    <label>Year <input name="Input.Year" type="number" min="1880" max="2200" value="@Model.Input.Year"></label>
+    <label>
+        Series
+        <input name="Input.Series" value="@Model.Input.Series" list="series" maxlength="200">
+        <small>Leave empty for a movie.</small>
+    </label>
+    <datalist id="series">
+        @foreach (var name in Model.SeriesNames)
+        {
+            <option value="@name"></option>
+        }
+    </datalist>
+    <div class="row">
+        <label>Season <input name="Input.Season" type="number" min="0" max="999" value="@Model.Input.Season"></label>
+        <label>Episode <input name="Input.Episode" type="number" min="0" max="9999" value="@Model.Input.Episode"></label>
+    </div>
+    <label class="check">
+        <input type="checkbox" name="Input.ShowInVod" value="true" checked="@Model.Input.ShowInVod">
+        <span>Show in the video library <small>Titles that are off here can still be put on TV.</small></span>
+    </label>
+    <div class="row">
+        <button>Save</button>
+        <a href="/admin/library">Cancel</a>
+    </div>
+</form>

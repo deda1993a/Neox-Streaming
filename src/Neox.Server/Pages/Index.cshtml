@@ -1,0 +1,40 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Videos";
+}
+@if (Model.OnNow is { } now)
+{
+    <a class="on-now" href="/tv">
+        <span class="live">On TV now</span>
+        <strong>@now.Airing.Media.FullTitle</strong>
+        <span class="muted">until @Model.Local(now.End).ToString("HH:mm")</span>
+    </a>
+}
+<form class="search" method="get">
+    <input type="search" name="q" value="@Model.Q" placeholder="Search videos" aria-label="Search videos">
+</form>
+@if (Model.Series.Count == 0 && Model.Movies.Count == 0)
+{
+    <p class="empty">@(Model.Q is null ? "There are no videos yet." : "No video matches the search.")</p>
+}
+@if (Model.Series.Count > 0)
+{
+    <h2>Series</h2>
+    <div class="grid">
+        @foreach (var card in Model.Series)
+        {
+            <partial name="_Card" model="card" />
+        }
+    </div>
+}
+@if (Model.Movies.Count > 0)
+{
+    <h2>Movies</h2>
+    <div class="grid">
+        @foreach (var card in Model.Movies)
+        {
+            <partial name="_Card" model="card" />
+        }
+    </div>
+}

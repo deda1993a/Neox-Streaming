@@ -1,0 +1,11 @@
+@page "/error"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@attribute [Microsoft.AspNetCore.Mvc.IgnoreAntiforgeryToken]
+@{
+    ViewData["Title"] = "Something went wrong";
+}
+<div class="card narrow">
+    <h1>Something went wrong</h1>
+    <p>The page could not be shown. Try again in a moment.</p>
+    <p><a href="/">Back to the videos</a></p>
+</div>
