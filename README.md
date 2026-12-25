@@ -42,6 +42,12 @@ Each package has a `START-HERE.txt` with the few steps it needs. The server stil
 the chunker still needs ffmpeg. The programs are not signed, so Windows asks before it runs one for the
 first time: choose **More info**, then **Run anyway**.
 
+On GitHub, the **Packages** workflow makes the four packages for every pull request and every change of
+`main`, and then uses them on a Windows and on a Linux machine the way `START-HERE.txt` says: it starts
+the server and logs in, cuts a video, and opens the window app. The packages of a run can be downloaded
+from the run's page, under Artifacts. The check itself is `packaging/try-packages.ps1`, which also runs
+by hand with PowerShell 7.
+
 ## What you need
 
 - .NET 10 SDK, to build it or to run it from the source. The ready-to-run builds need no .NET.
@@ -313,8 +319,9 @@ Checked with the automated tests and by hand:
   and every download is in the log.
 - OneDrive sign-in, download and upload, including expired sign-ins, errors and interrupted uploads,
   against the stand-in.
-- The ready-to-run packages for Linux: the server started from its package on an empty database and its
-  pages opened, the command cut a video, and the window app opened on a test screen.
+- The ready-to-run packages, on a Linux and on a Windows machine of GitHub (Windows Server 2025 with
+  ffmpeg 9.1): the server started from its start script on an empty database, the first user logged in
+  and the pages opened, the command cut a video, and the window app opened its window.
 
 Not checked, because it was not possible here:
 
@@ -327,9 +334,9 @@ Not checked, because it was not possible here:
 - **HD VC-1 speed** in the player, and long runs with many viewers at once.
 - The OneDrive sign-in and upload **inside the window app**. The same code ran through the tests, and the
   window app cut videos on a test screen.
-- **The Windows packages on Windows.** They were built on Linux and tried under Wine, a stand-in for
-  Windows: the command and the window app started, and the start script started the server, which got as
-  far as the database sign-in, a step that Wine can't do.
+- **The window app on Windows, by a person.** The check on GitHub only sees that it opens its window.
+  Nobody has looked at it there or cut a video with it. The command, which shares the cutting, did cut
+  one on Windows.
 
 ## If something does not work
 
