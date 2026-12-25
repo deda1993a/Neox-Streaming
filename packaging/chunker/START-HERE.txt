@@ -1,0 +1,34 @@
+Neox chunker
+============
+
+Cuts videos into chunks without compressing them again, and uploads them to
+OneDrive. .NET does not have to be installed.
+
+   Neox.Chunker     the window app. Double-click it.
+                    (Neox.Chunker.exe on Windows)
+   neox-chunk       the same as a command, for a terminal or a script.
+                    "neox-chunk --help" lists its options.
+
+Both need ffmpeg and ffprobe
+
+   Windows: open a terminal, run   winget install ffmpeg   and start the
+            chunker again. If it still does not find ffmpeg, sign out of
+            Windows and in again. Or download a Windows build from
+            https://ffmpeg.org/download.html and put ffmpeg.exe and
+            ffprobe.exe into this folder.
+   Linux:   sudo apt install ffmpeg   (or the package of your distribution)
+
+The first start on Windows
+
+   Windows may say "Windows protected your PC", because the program is not
+   signed. Choose "More info", then "Run anyway".
+
+Uploading to OneDrive
+
+   The upload asks for the client id of your Microsoft app registration.
+   README.md beside this file says how to get one, under "Register an app
+   with Microsoft". The first upload shows a code that you enter on a
+   Microsoft page to sign in. After that the chunker stays signed in.
+
+What the chunker makes of a video, and how the server finds it, is described
+in README.md as well, under "Cut and upload videos".

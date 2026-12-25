@@ -28,9 +28,23 @@ How the parts work together:
 3. A viewer plays a title or the TV channel. The browser asks the server for one chunk after the other,
    the server fetches each from OneDrive, and the player joins them without a break.
 
+## Ready-to-run builds
+
+`tools/package.sh` makes four packages in `dist/`. They bring .NET along, so the computer that runs them
+needs no .NET. The script makes the packages for both systems wherever it runs.
+
+| Package | What is in it |
+| --- | --- |
+| `neox-server-win-x64.zip`, `neox-server-linux-x64.tar.gz` | The server, and a start script that holds its settings |
+| `neox-chunker-win-x64.zip`, `neox-chunker-linux-x64.tar.gz` | The window app `Neox.Chunker` and the command `neox-chunk` |
+
+Each package has a `START-HERE.txt` with the few steps it needs. The server still needs PostgreSQL, and
+the chunker still needs ffmpeg. The programs are not signed, so Windows asks before it runs one for the
+first time: choose **More info**, then **Run anyway**.
+
 ## What you need
 
-- .NET 10 SDK
+- .NET 10 SDK, to build it or to run it from the source. The ready-to-run builds need no .NET.
 - PostgreSQL. It was built and tested with version 16.
 - ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built and tested
   with ffmpeg 6.1. The server does not need ffmpeg.
@@ -67,8 +81,9 @@ string into `appsettings.json`.
 | `DataFolder` | Where the server keeps chunks for a while, the channel logo and its keys. Default: `data` beside the program |
 | `ASPNETCORE_URLS` | The address the server listens on |
 
-To install it somewhere, `dotnet publish src/Neox.Server -c Release -o /opt/neox` and start
-`dotnet Neox.Server.dll` in that folder.
+To install it somewhere, use the ready-to-run package, or `dotnet publish src/Neox.Server -c Release -o /opt/neox`
+and start `dotnet /opt/neox/Neox.Server.dll`. A published server keeps its settings, its pages and its data
+folder beside the program, wherever it is started from.
 
 On the very first start the server's log shows one failed database command that reads from
 `__EFMigrationsHistory`. It is harmless: the server looks for a table that it then creates. The warning
@@ -151,10 +166,9 @@ neox-chunk "My Show S01E02.mkv" "My Film (2019).mkv" --out chunks
 neox-chunk "My Film (2019).mkv" --out chunks --upload --client-id 00000000-0000-0000-0000-000000000000
 ```
 
-`dotnet publish src/Neox.Chunker.Cli -c Release -o chunker` makes the `neox-chunk` program. To hand the
-window app to somebody without .NET:
-`dotnet publish src/Neox.Chunker -c Release -r win-x64 --self-contained -o chunker`
-(or `linux-x64`, `osx-arm64`), and put `ffmpeg` and `ffprobe` into that folder.
+The ready-to-run chunker package holds both programs for a computer without .NET, for Windows and for
+Linux. For another system, `dotnet publish src/Neox.Chunker -c Release -r osx-arm64 --self-contained -o chunker`
+makes the window app by hand. That was not tried.
 
 What the chunker does with a file:
 
@@ -299,6 +313,8 @@ Checked with the automated tests and by hand:
   and every download is in the log.
 - OneDrive sign-in, download and upload, including expired sign-ins, errors and interrupted uploads,
   against the stand-in.
+- The ready-to-run packages for Linux: the server started from its package on an empty database and its
+  pages opened, the command cut a video, and the window app opened on a test screen.
 
 Not checked, because it was not possible here:
 
@@ -311,6 +327,9 @@ Not checked, because it was not possible here:
 - **HD VC-1 speed** in the player, and long runs with many viewers at once.
 - The OneDrive sign-in and upload **inside the window app**. The same code ran through the tests, and the
   window app cut videos on a test screen.
+- **The Windows packages on Windows.** They were built on Linux and tried under Wine, a stand-in for
+  Windows: the command and the window app started, and the start script started the server, which got as
+  far as the database sign-in, a step that Wine can't do.
 
 ## If something does not work
 

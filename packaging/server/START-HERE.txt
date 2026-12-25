@@ -1,0 +1,48 @@
+Neox Streaming server
+=====================
+
+This folder holds the whole server. .NET does not have to be installed.
+
+1. What you need first
+
+   PostgreSQL. Windows: the installer from https://www.postgresql.org/download/
+   Linux: sudo apt install postgresql   (or the package of your distribution)
+
+   Then make a database for the server in psql. On Windows that is
+   "SQL Shell (psql)" in the Start menu, on Linux   sudo -u postgres psql
+
+       create role neox login password 'choose-a-password';
+       create database neox owner neox;
+
+2. Start it
+
+   Windows: open start-server.bat in Notepad, put your database password into
+            the first line that starts with "set", save, and double-click the file.
+   Linux:   do the same in start-server.sh, then run   ./start-server.sh
+
+   The first start makes a user called "admin" and shows its password once,
+   in the window of the server. Write it down and change it after logging in.
+   The same first start also shows one failed database command about
+   "__EFMigrationsHistory" and a warning about keys. Both are expected.
+
+   Then open http://localhost:5080 in a browser. Other devices in your network
+   use http://<address of this computer>:5080. On Windows the firewall asks
+   once whether to allow that.
+
+   To stop the server, press Ctrl+C in its window or close the window.
+
+3. What is in this folder
+
+   Neox.Server         the program (Neox.Server.exe on Windows)
+   start-server        the script that starts it with your settings
+   appsettings.json    further settings
+   wwwroot             what the pages need: styles, scripts, the video decoder
+   data                appears on the first start. It holds chunks that are kept
+                       for a while, the channel logo, and the keys that protect
+                       the logins and the OneDrive sign-in. Keep it private, and
+                       take it along when you move the server.
+
+   The other files belong to the program. Leave them where they are.
+
+Connecting OneDrive, adding videos, the TV programme, stream links and running
+the server behind HTTPS are described in README.md beside this file.

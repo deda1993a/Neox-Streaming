@@ -43,6 +43,7 @@ public sealed class ChunkedTitles : IAsyncLifetime
             "-c:v", "libx264", "-preset", "veryfast", "-bf", "2", "-g", "50", "-keyint_min", "50", "-sc_threshold", "0", "-pix_fmt", "yuv420p",
             "-c:a:0", "ac3", "-b:a:0", "192k", "-ac:a:0", "2", "-c:a:1", "aac", "-b:a:1", "96k", "-c:s", "srt",
             "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=hun", "-metadata:s:s:0", "language=hun",
+            "-metadata:s:a:1", "title=Rendezői kommentár",
             FilmSource);
         await Tools.FfmpegAsync(
             "-f", "lavfi", "-i", "testsrc2=size=720x576:rate=25:duration=12",
@@ -182,7 +183,8 @@ public class ChunkerEndToEndTests(ChunkedTitles titles) : IClassFixture<ChunkedT
         Assert.Equal(["eng", "eng", "hun"], audio.Select(a => a.Language));
         Assert.Equal([null, "a0", null], audio.Select(a => a.CompatibleCopyOf));
         Assert.Equal([true, true, false], audio.Select(a => a.Default));
-        Assert.Equal(["English stereo", "English stereo", "Hungarian mono"], audio.Select(a => a.Label));
+        // A track with a title of its own keeps it, letter for letter.
+        Assert.Equal(["English stereo", "English stereo", "Rendezői kommentár"], audio.Select(a => a.Label));
 
         // The originals are the source's packets, byte for byte.
         Assert.Equal(await Tools.PacketsAsync(titles.FilmSource, "a:0"), await Tools.PacketsAsync(titles.Joined(titles.Film, audio[0]), "a:0"));
