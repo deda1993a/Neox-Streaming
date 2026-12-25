@@ -7,4 +7,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Neox.Shared\Neox.Shared.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The still clip that stream links show while nothing is on. tools/filler/make.sh makes it. -->
+    <EmbeddedResource Include="Streaming\Filler\*.mp4;Streaming\Filler\*.m4s" LogicalName="Filler.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

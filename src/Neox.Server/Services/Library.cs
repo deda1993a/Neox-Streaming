@@ -30,8 +30,15 @@ public sealed record MediaEntry(int Id, string Folder, string Title, MediaManife
 
 public sealed record ScanState(bool Running, string Message, IReadOnlyList<string> Problems, IReadOnlyList<int> Missing);
 
+/// <summary>The titles of the library, as far as the channel for outside players needs them.</summary>
+public interface ITitles
+{
+    /// <summary>A title with its manifest, or null when the library doesn't have it.</summary>
+    Task<MediaEntry?> GetAsync(int id, CancellationToken ct = default);
+}
+
 /// <summary>Finds new titles in the storage and hands out their manifests.</summary>
-public sealed class Library(IDbContextFactory<NeoxDb> factory, IChunkSource source, TvSchedule schedule, ActivityGate gate, ILogger<Library> logger)
+public sealed class Library(IDbContextFactory<NeoxDb> factory, IChunkSource source, TvSchedule schedule, ActivityGate gate, ILogger<Library> logger) : ITitles
 {
     private const int MaxManifestBytes = 20_000_000;
     private const int MaxPosterBytes = 2_000_000;

@@ -98,14 +98,15 @@ public static class TsPiece
                 }
             }
             // A few frames share one packet, which keeps the overhead for small frames low.
+            var times = EvenTimes(list.Select(f => f.ShowTime).ToArray(), scale);
             lastUnit[track] = -1;
             for (var first = 0; first < list.Count;)
             {
-                var start = Scale(list[first].ShowTime, scale);
+                var start = times[first];
                 var (count, bytes) = (0, 0);
                 while (first + count < list.Count
                        && (count == 0 || (bytes + list[first + count].Data.Length + 7 <= SoundBytesPerPacket
-                                          && Scale(list[first + count].ShowTime, scale) - start < LongestSoundPacket)))
+                                          && times[first + count] - start < LongestSoundPacket)))
                 {
                     bytes += list[first + count].Data.Length + 7;
                     count++;
@@ -161,6 +162,73 @@ public static class TsPiece
     public static long Ticks(double seconds) => (long)Math.Round(seconds * Second);
 
     private static long Scale(long time, uint timeScale) => (long)Math.Round(time * (double)Second / timeScale);
+
+    /// <summary>
+    /// The times of the sound frames of one piece, evened out and in 90,000ths of a second.
+    /// </summary>
+    /// <remarks>
+    /// Chunks keep the times of their source, and sources stamp sound loosely: Matroska rounds to milliseconds,
+    /// and DVD files now and then stamp a frame a whole frame late. Sound frames follow each other without gaps,
+    /// so a player should get the straight line through those times. Where the times don't fit a line,
+    /// the sound of the source really has a gap, and they stay as they are.
+    /// </remarks>
+    /// <param name="times">When each frame starts, in units of <paramref name="timeScale"/> a second.</param>
+    public static long[] EvenTimes(IReadOnlyList<long> times, uint timeScale)
+    {
+        var count = times.Count;
+        var result = new long[count];
+        for (var i = 0; i < count; i++)
+            result[i] = Scale(times[i], timeScale);
+        if (count < 8)
+            return result;
+
+        // A first guess that a few frames with a wrong time don't move: the length of a frame is the middle value
+        // of the rises between frames half the piece apart, and the line then goes through the middle of the frames.
+        var first = times[0];
+        var half = count / 2;
+        var rises = new double[count - half];
+        for (var i = 0; i < rises.Length; i++)
+            rises[i] = (times[i + half] - times[i]) / (double)half;
+        Array.Sort(rises);
+        var step = rises[rises.Length / 2];
+        if (step <= 0)
+            return result;
+        var origins = new double[count];
+        for (var i = 0; i < count; i++)
+            origins[i] = times[i] - first - step * i;
+        Array.Sort(origins);
+        var origin = origins[count / 2];
+
+        // Then the best line through the frames that fit the guess, which also evens out rounded times.
+        double fitted = 0, sumIndex = 0, sumTime = 0, sumIndexIndex = 0, sumIndexTime = 0;
+        for (var i = 0; i < count; i++)
+        {
+            double time = times[i] - first;
+            if (Math.Abs(time - (origin + step * i)) > step / 2)
+                continue;
+            fitted++;
+            sumIndex += i;
+            sumTime += time;
+            sumIndexIndex += (double)i * i;
+            sumIndexTime += i * time;
+        }
+        var spread = fitted * sumIndexIndex - sumIndex * sumIndex;
+        if (fitted >= half && spread > 0)
+        {
+            step = (fitted * sumIndexTime - sumIndex * sumTime) / spread;
+            origin = (sumTime - step * sumIndex) / fitted;
+        }
+
+        var even = new long[count];
+        for (var i = 0; i < count; i++)
+        {
+            var time = origin + step * i;
+            if (Math.Abs(times[i] - first - time) > step * 1.5)
+                return result;
+            even[i] = (long)Math.Round((first + time) * Second / timeScale);
+        }
+        return even;
+    }
 
     /// <summary>
     /// Works out when each picture is shown from when it is decoded, the way MPEG-2 and VC-1 decoders do it:

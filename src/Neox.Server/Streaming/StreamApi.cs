@@ -80,7 +80,7 @@ public static class StreamApi
             NoStore(context);
             return await channel.PlaylistAsync(ct) is { } playlist
                 ? Results.Text(playlist, "application/vnd.apple.mpegurl", Encoding.UTF8)
-                : Results.Text("Nothing is on right now.", statusCode: StatusCodes.Status404NotFound);
+                : Results.Text("The channel has nothing to send right now.", statusCode: StatusCodes.Status404NotFound);
         });
 
         api.MapGet("/{mediaId:int}/{name}.ts", PieceAsync);
@@ -90,16 +90,17 @@ public static class StreamApi
     /// <summary>Sends one piece of the playlist.</summary>
     private static async Task PieceAsync(
         string key, int mediaId, string name, HttpContext context, Accounts accounts, SettingsStore settings, Logins logins,
-        ActivityGate gate, StreamUse use, LiveChannel channel, Library library, StreamPieces pieces, ILogger<StreamPieces> logger)
+        ActivityGate gate, StreamUse use, LiveChannel channel, Library library, StreamPieces pieces, Filler filler, ILogger<StreamPieces> logger)
     {
         var parts = name.Split('-');
         int? keep = null;
+        MediaEntry? media = null;
         if (parts.Length > 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var index)
             || (parts.Length == 2 && !TryParse(parts[1], out keep))
             || await FindUserAsync(key, accounts, settings) is not { } user
             // Only pieces that are on the playlist right now are sent, so a link is no way into the video library.
             || channel.Find(mediaId, index, keep) is null
-            || await library.GetAsync(mediaId, context.RequestAborted) is not { } media)
+            || (mediaId != Filler.MediaId && (media = await library.GetAsync(mediaId, context.RequestAborted)) is null))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -117,7 +118,10 @@ public static class StreamApi
         context.Response.Headers.CacheControl = "private, max-age=60";
         try
         {
-            await pieces.WriteAsync(context.Response.BodyWriter, media, index, keep, user, null, 0, false, stop.Token);
+            if (media is null)
+                await filler.WriteAsync(context.Response.BodyWriter, index, keep, null, 0, false, stop.Token);
+            else
+                await pieces.WriteAsync(context.Response.BodyWriter, media, index, keep, user, null, 0, false, stop.Token);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -125,7 +129,7 @@ public static class StreamApi
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            logger.LogWarning("Could not send piece {Index} of {Title} to the stream link of {User}: {Error}", index, media.Title, user.Name, e.Message);
+            logger.LogWarning("Could not send piece {Index} of {Title} to the stream link of {User}: {Error}", index, media?.Title ?? "the still clip", user.Name, e.Message);
             if (context.Response.HasStarted)
                 context.Abort();
             else
@@ -146,7 +150,7 @@ public static class StreamApi
     /// </summary>
     private static async Task PlainAsync(
         string key, HttpContext context, Accounts accounts, SettingsStore settings, Logins logins, ActivityGate gate,
-        StreamUse use, LiveChannel channel, Library library, StreamPieces pieces, ILogger<StreamPieces> logger)
+        StreamUse use, LiveChannel channel, Library library, StreamPieces pieces, Filler filler, ILogger<StreamPieces> logger)
     {
         if (await FindUserAsync(key, accounts, settings) is not { } user)
         {
@@ -193,20 +197,26 @@ public static class StreamApi
                 if (sent is null)
                     began = piece.Start;
                 sent = piece.Sequence;
-                if (await library.GetAsync(piece.MediaId, ct) is not { } media)
+                MediaEntry? media = null;
+                if (piece.MediaId != Filler.MediaId && (media = await library.GetAsync(piece.MediaId, ct)) is null)
                     continue;
-                var changed = piece.AiringId != airing || piece.Break;
-                if (piece.AiringId != airing)
+                // In this one long stream only a change of programme is a jump: the rounds of the still clip run on.
+                var changed = piece.AiringId != airing;
+                if (changed)
                     programmes++;
                 airing = piece.AiringId;
+                // The times follow the clock of the channel, so they run on from one programme into the next.
+                var startsAt = (piece.Start - began).TotalSeconds;
                 try
                 {
-                    // The times follow the clock of the channel, so they run on from one programme into the next.
-                    await pieces.WriteAsync(output, media, piece.Index, piece.KeepMs, current, (piece.Start - began).TotalSeconds, programmes, changed, ct);
+                    if (media is null)
+                        await filler.WriteAsync(output, piece.Index, piece.KeepMs, startsAt, programmes, changed, ct);
+                    else
+                        await pieces.WriteAsync(output, media, piece.Index, piece.KeepMs, current, startsAt, programmes, changed, ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    logger.LogWarning("Could not send piece {Index} of {Title} to the stream link of {User}: {Error}", piece.Index, media.Title, current.Name, e.Message);
+                    logger.LogWarning("Could not send piece {Index} of {Title} to the stream link of {User}: {Error}", piece.Index, media?.Title ?? "the still clip", current.Name, e.Message);
                 }
             }
         }

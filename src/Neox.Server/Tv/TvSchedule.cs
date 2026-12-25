@@ -9,8 +9,15 @@ public sealed record GuideEntry(Airing Airing, DateTime End)
     public bool IsCut => End < Airing.End;
 }
 
+/// <summary>The programme guide, as far as the channel for outside players needs it.</summary>
+public interface IGuide
+{
+    /// <summary>The programmes that are on between two moments, in order.</summary>
+    Task<List<GuideEntry>> GuideAsync(DateTime from, DateTime to, CancellationToken ct = default);
+}
+
 /// <summary>Keeps the programme written a week ahead and says what is on.</summary>
-public sealed class TvSchedule(IDbContextFactory<NeoxDb> factory, SettingsStore settings, TimeProvider time)
+public sealed class TvSchedule(IDbContextFactory<NeoxDb> factory, SettingsStore settings, TimeProvider time) : IGuide
 {
     private const string WrittenUntil = "ScheduleWrittenUntil";
     private static readonly TimeSpan Ahead = TimeSpan.FromDays(8);

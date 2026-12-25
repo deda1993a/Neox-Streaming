@@ -12,11 +12,10 @@ public class LogoutModel(ActivityGate gate, Logins logins) : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
-        // Ending the login also stops the user's stream link, unless they are still logged in on another browser.
-        if (Accounts.LoginId(User) is { } login)
-            await logins.EndAsync(login);
-        if (!logins.IsLoggedIn(User.UserId()))
-            gate.Leave(User.UserId());
+        // Logging out is the switch for everything the server does for a user: it ends their login on every browser,
+        // and with it their stream link and the downloads that were running for them.
+        await logins.EndAllAsync(User.UserId());
+        gate.Leave(User.UserId());
         await HttpContext.SignOutAsync();
         return Redirect("/login");
     }

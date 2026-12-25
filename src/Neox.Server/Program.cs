@@ -42,8 +42,9 @@ services.AddSingleton<ReadAhead>();
 services.AddHostedService<Housekeeper>();
 
 services.AddSingleton<TvSchedule>();
-services.AddSingleton<LiveChannel>();
+services.AddSingleton(sp => new LiveChannel(sp.GetRequiredService<TvSchedule>(), sp.GetRequiredService<Library>(), sp.GetRequiredService<TimeProvider>()));
 services.AddSingleton<StreamPieces>();
+services.AddSingleton<Filler>();
 services.AddSingleton<StreamUse>();
 services.AddSingleton<Library>();
 services.AddSingleton<Logins>();
