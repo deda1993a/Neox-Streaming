@@ -62,7 +62,7 @@
             <TextBlock Text="Chunk length in seconds" VerticalAlignment="Center" />
             <NumericUpDown Name="SecondsBox" Minimum="2" Maximum="60" Increment="1" FormatString="0" Width="130" />
           </StackPanel>
-          <CheckBox Name="CompatibleBox" Content="Add an AAC copy of sound that browsers can't play (AC3, DTS)" />
+          <CheckBox Name="CompatibleBox" Content="Add an AAC copy of sound that some browsers and TVs can't play (AC3, DTS, FLAC)" />
         </StackPanel>
         <StackPanel Grid.Column="1" Spacing="8">
           <TextBlock Text="OneDrive" FontWeight="SemiBold" />

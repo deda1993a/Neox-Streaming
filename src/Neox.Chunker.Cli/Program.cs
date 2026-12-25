@@ -6,7 +6,7 @@ const string Usage = """
     neox-chunk <video files> [options]
       --out <folder>          Where the chunks go (default: the current folder)
       --seconds <n>           Shortest chunk length in seconds (default: 6)
-      --no-aac                Don't add an AAC copy of AC3, DTS and similar audio
+      --no-aac                Don't add an AAC copy of sound that isn't AAC (AC3, DTS, FLAC)
       --upload                Upload to OneDrive when done
       --remote <folder>       OneDrive folder (default: Neox)
       --client-id <id>        Client id of your Microsoft app registration (remembered)

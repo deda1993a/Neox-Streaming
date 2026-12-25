@@ -5,10 +5,11 @@
 #   tools/softdec/build.sh [ffmpeg source tarball]
 #
 # Needs emcc (Emscripten 3.1 or later), make and curl. Without an argument the FFmpeg source is downloaded.
+# For a source archive that you changed, set FFMPEG_SHA256 to its checksum.
 set -euo pipefail
 
 FFMPEG_VERSION=8.0.1
-FFMPEG_SHA256=05ee0b03119b45c0bdb4df654b96802e909e0a752f72e4fe3794f487229e5a41
+FFMPEG_SHA256=${FFMPEG_SHA256:-05ee0b03119b45c0bdb4df654b96802e909e0a752f72e4fe3794f487229e5a41}
 
 here=$(cd "$(dirname "$0")" && pwd)
 out=$here/../../src/Neox.Server/wwwroot/lib/softdec

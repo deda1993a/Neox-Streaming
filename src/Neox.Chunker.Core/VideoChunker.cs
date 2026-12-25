@@ -20,8 +20,9 @@ public sealed class VideoChunker(Ffmpeg ffmpeg)
     // Video that the player decodes itself, with its software decoder.
     private static readonly HashSet<string> SoftwareVideo = ["mpeg1video", "mpeg2video", "vc1"];
 
-    // Audio that every current browser plays. Anything else gets an AAC copy.
-    private static readonly HashSet<string> BrowserAudio = ["aac", "flac"];
+    // Sound that every browser plays and every stream link carries. Anything else gets an AAC copy:
+    // browsers need it for AC-3 and DTS, and TVs on a stream link for FLAC, Opus and the like.
+    private static readonly HashSet<string> PlaysEverywhere = ["aac"];
 
     // Audio that fits in fMP4 chunks. Anything else is kept as one Matroska file.
     private static readonly HashSet<string> ChunkableAudio =
@@ -141,7 +142,7 @@ public sealed class VideoChunker(Ffmpeg ffmpeg)
                 arguments.AddRange(["-map", $"0:{stream.Index}", "-c", "copy", Path.Combine(folder, $"{id}.original.mka")]);
             }
 
-            if (!BrowserAudio.Contains(stream.Codec) && (options.AddCompatibleAudio || !chunkable))
+            if (!PlaysEverywhere.Contains(stream.Codec) && (options.AddCompatibleAudio || !chunkable))
             {
                 var (layout, bitrate) = stream.Channels switch
                 {

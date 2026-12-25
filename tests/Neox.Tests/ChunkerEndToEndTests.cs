@@ -206,6 +206,24 @@ public class ChunkerEndToEndTests(ChunkedTitles titles) : IClassFixture<ChunkedT
     }
 
     [FfmpegFact]
+    public async Task Sound_that_browsers_play_but_stream_links_can_t_carry_gets_an_AAC_copy_too()
+    {
+        var source = Path.Combine(titles.Folder, "Concert (2020).mkv");
+        await Tools.FfmpegAsync(
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=5",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=5",
+            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "flac", source);
+        var concert = await new VideoChunker(Ffmpeg.Find()!).ChunkAsync(source, Path.Combine(titles.Folder, "concert"),
+            FileNameParser.Parse(source), new ChunkOptions { ChunkSeconds = 4 });
+
+        Assert.Equal(["flac", "aac"], concert.Manifest.Audio.Select(a => a.CodecName));
+        Assert.Equal("a0", concert.Manifest.Audio[1].CompatibleCopyOf);
+        // The FLAC is untouched. On a stream link, which can't carry it, the copy stands in for it.
+        Assert.Equal(await Tools.PacketsAsync(source, "a:0"), await Tools.PacketsAsync(titles.Joined(concert, concert.Manifest.Audio[0]), "a:0"));
+        Assert.Equal(["aac"], PiecePlanner.ChooseSound(concert.Manifest, StreamSound.Original).Select(a => a.CodecName));
+    }
+
+    [FfmpegFact]
     public async Task Subtitles_are_kept_and_also_written_as_text_for_the_browser()
     {
         var subtitle = Assert.Single(titles.Film.Manifest.Subtitles);
