@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using Neox.Chunker.Core;
 
 namespace Neox.Tests.Support;
@@ -18,7 +19,14 @@ public static class Tools
 {
     public static async Task<string> RunAsync(string program, params string[] arguments)
     {
-        var start = new ProcessStartInfo(program) { RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo(program)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            // ffmpeg writes UTF-8. Windows would read it in the code page of the console.
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException($"{program} did not start.");

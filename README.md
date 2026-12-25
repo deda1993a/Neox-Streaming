@@ -291,14 +291,16 @@ Graph addresses.
 
 ```sh
 dotnet build Neox.slnx
-dotnet test                                                              # 126 tests, 32 more need a database
-NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 158
+dotnet test                                                              # 127 tests, 32 more need a database
+NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 159
 node --test tests/js/*.test.mjs                                          # 8 tests of the subtitle pictures
 ```
 
 - `NEOX_TEST_DB` names a PostgreSQL server and a role that may create databases. Each test class makes
   its own database and drops it afterwards.
 - Tests that need ffmpeg are skipped where it is not installed. The subtitle tests need Node 20 or later.
+- On GitHub, the **Tests** workflow runs all of them on a Linux and on a Windows machine, for every pull
+  request and every change of `main`.
 - OneDrive is tested against a stand-in that was built from Microsoft's documentation and runs inside the tests.
 - The window app is built with Avalonia, which sends build statistics unless `AVALONIA_TELEMETRY_OPTOUT=1` is set.
 - `dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/Neox.Server` adds a database change.
