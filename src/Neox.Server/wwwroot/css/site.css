@@ -133,6 +133,17 @@ table.log { font-size: 0.85rem; }
 .player.playing.idle .player-subtitles { bottom: 1.5rem; }
 .player-subtitles span { background: rgb(0 0 0 / 65%); color: #fff; padding: 0.1em 0.4em; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .player-message { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 2rem; background: rgb(0 0 0 / 70%); font-size: 1.1rem; }
+.coming-up { text-align: left; max-width: 100%; font-size: clamp(0.85rem, 2vw, 1.35rem); }
+.coming-up h2 { margin: 0 0 0.7em; font-size: 1.6em; line-height: 1.2; }
+.coming-up h2::before { content: ""; display: block; width: 3em; height: 0.18em; margin-bottom: 0.5em; border-radius: 0.09em; background: var(--accent); }
+.coming-up ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.6em 1em; }
+.coming-up li { display: contents; }
+.coming-up time { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.coming-up span { min-width: 0; }
+.coming-up strong, .coming-up small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coming-up strong { font-weight: 400; }
+.coming-up small { color: var(--muted); font-size: 0.72em; }
+.card-preview { display: block; width: 100%; max-width: 640px; height: auto; border-radius: 6px; border: 1px solid var(--line); }
 .player-spinner { position: absolute; top: 50%; left: 50%; width: 3rem; height: 3rem; margin: -1.5rem; border-radius: 50%; border: 4px solid rgb(255 255 255 / 25%); border-top-color: #fff; animation: spin 0.9s linear infinite; pointer-events: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .player-big-play { position: absolute; top: 50%; left: 50%; width: 5rem; height: 5rem; margin: -2.5rem; border-radius: 50%; padding: 1.1rem; background: rgb(0 0 0 / 60%); }

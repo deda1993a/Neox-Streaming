@@ -90,16 +90,21 @@ public static class StreamApi
     /// <summary>Sends one piece of the playlist.</summary>
     private static async Task PieceAsync(
         string key, int mediaId, string name, HttpContext context, Accounts accounts, SettingsStore settings, Logins logins,
-        ActivityGate gate, StreamUse use, LiveChannel channel, Library library, StreamPieces pieces, Filler filler, ILogger<StreamPieces> logger)
+        ActivityGate gate, StreamUse use, LiveChannel channel, Library library, StreamPieces pieces, Filler filler, Cards cards, ILogger<StreamPieces> logger)
     {
-        var parts = name.Split('-');
+        // The name is the number of the piece, then "-" and the milliseconds to send when it is cut short,
+        // then "_" and the letters of the card when it is a round of the still clip that shows one.
+        var cardAt = name.IndexOf('_');
+        var card = cardAt < 0 ? null : name[(cardAt + 1)..];
+        var parts = (cardAt < 0 ? name : name[..cardAt]).Split('-');
         int? keep = null;
         MediaEntry? media = null;
+        LivePiece? piece = null;
         if (parts.Length > 2 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var index)
             || (parts.Length == 2 && !TryParse(parts[1], out keep))
             || await FindUserAsync(key, accounts, settings) is not { } user
             // Only pieces that are on the playlist right now are sent, so a link is no way into the video library.
-            || channel.Find(mediaId, index, keep) is null
+            || (piece = channel.Find(mediaId, index, keep, card)) is null
             || (mediaId != Filler.MediaId && (media = await library.GetAsync(mediaId, context.RequestAborted)) is null))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -119,7 +124,7 @@ public static class StreamApi
         try
         {
             if (media is null)
-                await filler.WriteAsync(context.Response.BodyWriter, index, keep, null, 0, false, stop.Token);
+                await filler.WriteAsync(context.Response.BodyWriter, index, keep, null, 0, false, Picture(piece, user, cards), stop.Token);
             else
                 await pieces.WriteAsync(context.Response.BodyWriter, media, index, keep, user, null, 0, false, stop.Token);
         }
@@ -150,7 +155,7 @@ public static class StreamApi
     /// </summary>
     private static async Task PlainAsync(
         string key, HttpContext context, Accounts accounts, SettingsStore settings, Logins logins, ActivityGate gate,
-        StreamUse use, LiveChannel channel, Library library, StreamPieces pieces, Filler filler, ILogger<StreamPieces> logger)
+        StreamUse use, LiveChannel channel, Library library, StreamPieces pieces, Filler filler, Cards cards, ILogger<StreamPieces> logger)
     {
         if (await FindUserAsync(key, accounts, settings) is not { } user)
         {
@@ -200,7 +205,8 @@ public static class StreamApi
                 MediaEntry? media = null;
                 if (piece.MediaId != Filler.MediaId && (media = await library.GetAsync(piece.MediaId, ct)) is null)
                     continue;
-                // In this one long stream only a change of programme is a jump: the rounds of the still clip run on.
+                // In this one long stream only a change of programme is a jump: the rounds of the still clip run on,
+                // until another card comes, which starts a new run of rounds.
                 var changed = piece.AiringId != airing;
                 if (changed)
                     programmes++;
@@ -210,7 +216,7 @@ public static class StreamApi
                 try
                 {
                     if (media is null)
-                        await filler.WriteAsync(output, piece.Index, piece.KeepMs, startsAt, programmes, changed, ct);
+                        await filler.WriteAsync(output, piece.Index, piece.KeepMs, startsAt, programmes, changed, Picture(piece, current, cards), ct);
                     else
                         await pieces.WriteAsync(output, media, piece.Index, piece.KeepMs, current, startsAt, programmes, changed, ct);
                 }
@@ -225,6 +231,13 @@ public static class StreamApi
             // The player went away, or the user logged out. The stream ends here.
         }
     }
+
+    /// <summary>
+    /// What a round of the still clip shows to this user: the card that says what comes next, without the logo
+    /// for a user who turned the logo off. Null for the built-in picture.
+    /// </summary>
+    private static TsVideo? Picture(LivePiece piece, User user, Cards cards) =>
+        piece.Card is { } card ? cards.Video(card, user.ShowTvLogo) : null;
 
     private static async Task<User?> FindUserAsync(string key, Accounts accounts, SettingsStore settings) =>
         settings.Get<AccessSettings>().StreamLinks ? await accounts.GetByStreamKeyAsync(key) : null;

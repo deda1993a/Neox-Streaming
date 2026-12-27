@@ -45,6 +45,9 @@ This folder holds the whole server. .NET does not have to be installed.
    start-server        the script that starts it with your settings
    appsettings.json    further settings
    wwwroot             what the pages need: styles, scripts, the video decoder
+   libSkiaSharp        draws the card that the channel shows between two
+                       programmes (libSkiaSharp.dll on Windows, .so on Linux)
+   licenses            the licences of that library and of the card's font
    data                appears on the first start. It holds chunks that are kept
                        for a while, the channel logo, and the keys that protect
                        the logins and the OneDrive sign-in. Keep it private, and

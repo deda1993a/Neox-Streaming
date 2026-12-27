@@ -115,6 +115,45 @@ public class TvScheduleTests : IAsyncLifetime
     }
 
     [DatabaseFact]
+    public async Task What_comes_next_is_what_is_on_and_the_programmes_after_it()
+    {
+        var today = DateOnly.FromDateTime(Monday);
+        await AddAsync(
+            new Slot { Kind = SlotKind.Single, MediaId = _film.Id, Date = today, Time = new TimeOnly(19, 0) },
+            SeriesSlot(20));
+        await _schedule.RebuildAsync();
+
+        // Before anything is on: the film, and the episodes of this evening and the next.
+        var coming = await _schedule.FromAsync(Monday, 3);
+        Assert.Equal(["The Film", "Part 1", "Part 2"], coming.Select(e => e.Airing.Media.Title));
+        Assert.Equal([At(0, 19), At(0, 20), At(1, 20)], coming.Select(e => e.Airing.Start));
+        // Each one says when it ends, the last one too. The series cuts the film off.
+        Assert.Equal([At(0, 20), At(0, 20, 25), At(1, 20, 25)], coming.Select(e => e.End));
+        Assert.Equal("My Show", coming[1].Airing.Media.Series!.Name);
+
+        // While a programme is on, it comes first. One that has ended is not listed.
+        Assert.Equal(["The Film", "Part 1"], (await _schedule.FromAsync(At(0, 19, 30), 2)).Select(e => e.Airing.Media.Title));
+        Assert.Equal(["Part 1", "Part 2"], (await _schedule.FromAsync(At(0, 20), 2)).Select(e => e.Airing.Media.Title));
+        Assert.Equal(["Part 2"], (await _schedule.FromAsync(At(0, 20, 25), 1)).Select(e => e.Airing.Media.Title));
+        Assert.Empty(await _schedule.FromAsync(At(0, 19, 30), 0));
+
+        // At any moment it is what the guide says, read in a cheaper way.
+        IGuide guide = new GuideOnly(_schedule);
+        foreach (var at in new[] { Monday, At(0, 19), At(0, 19, 59), At(0, 20), At(0, 20, 24), At(0, 20, 25), At(1, 3), At(3, 20, 10), At(6, 23) })
+        {
+            var expected = (await guide.FromAsync(at, 4)).Select(e => (e.Airing.Id, e.Airing.Start, e.End)).ToList();
+            Assert.Equal(expected, (await _schedule.FromAsync(at, 4)).Select(e => (e.Airing.Id, e.Airing.Start, e.End)));
+            Assert.NotEmpty(expected);
+        }
+    }
+
+    /// <summary>The schedule with only its guide, so that what comes next is worked out from the guide.</summary>
+    private sealed class GuideOnly(TvSchedule schedule) : IGuide
+    {
+        public Task<List<GuideEntry>> GuideAsync(DateTime from, DateTime to, CancellationToken ct = default) => schedule.GuideAsync(from, to, ct);
+    }
+
+    [DatabaseFact]
     public async Task A_slot_with_several_episodes_shows_them_one_after_the_other()
     {
         var slot = SeriesSlot(20);

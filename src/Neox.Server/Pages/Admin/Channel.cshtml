@@ -54,3 +54,24 @@
     </div>
     <p class="muted">Each viewer can turn the logo off in the TV player or in their settings.</p>
 </form>
+<section class="card">
+    <h2>Between two programmes</h2>
+    <p>
+        When a programme ends before the next one starts, the channel says which programmes come next: up to three, with their start times.
+        The player on the TV page writes them over the picture. Stream links, for an IPTV app, VLC or Kodi, get the card below as a still
+        picture with silence, until the next programme starts. The programmes themselves are sent as they are.
+    </p>
+    @if (Model.Card is { } card)
+    {
+        <p><img class="card-preview" src="data:image/png;base64,@Html.Raw(Convert.ToBase64String(card))" alt="The card that says which programmes come next" width="1280" height="720"></p>
+        <p class="muted">
+            @(Model.CardIsExample
+                ? "No programme is planned right now, so the programmes on this card are made up. While nothing is planned, stream links show a picture that says that nothing is on."
+                : "This is the card as it is right now. The times are in the time zone of the programme.")
+        </p>
+    }
+    else
+    {
+        <p class="muted">The server can't draw the card on this machine, so stream links show a picture that says that nothing is on. The server's log says why.</p>
+    }
+</section>

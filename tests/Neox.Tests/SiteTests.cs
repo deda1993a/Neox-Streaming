@@ -513,6 +513,140 @@ public class StreamLinkSiteTests(Site site) : IClassFixture<Site>
     }
 }
 
+/// <summary>Between two programmes the channel says what comes next: on a card for stream links, as a list for the browser.</summary>
+public class ComingUpSiteTests(Site site) : IClassFixture<Site>
+{
+    // A picture of one colour, twice as wide as high.
+    private static readonly byte[] Logo = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR42mP4z8DwH4QBEfcD/f6tu5kAAAAASUVORK5CYII=");
+
+    [DatabaseFact]
+    public async Task While_a_programme_is_coming_stream_links_show_the_card_with_it_and_the_browser_lists_it()
+    {
+        var series = new Series { Name = "A Show" };
+        var media = Seed.Media(Seed.Manifest("The pilot", series: "A Show", episode: 3), "a-show-s01e03-1a2b3c4d", series);
+        var viewer = Seed.User("viewer", "viewer-pass-1");
+        var plain = Seed.User("plain", "plain-pass-1");
+        plain.ShowTvLogo = false;
+        await site.Database.ChangeAsync(db =>
+        {
+            db.Media.Add(media);
+            db.Users.AddRange(viewer, plain);
+        });
+        var accounts = site.Service<Accounts>();
+        var key = (await accounts.ChangeStreamKeyAsync(viewer.Id))!.StreamKey!;
+        var plainKey = (await accounts.ChangeStreamKeyAsync(plain.Id))!.StreamKey!;
+        Assert.True(await site.Service<Logo>().SaveAsync(Logo));
+
+        // The episode goes on air in an hour.
+        var zone = site.Service<SettingsStore>().Get<ChannelSettings>().Zone;
+        var start = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow.AddHours(1), zone);
+        await site.Database.ChangeAsync(db => db.Slots.Add(new Slot { Kind = SlotKind.Single, MediaId = media.Id, Date = DateOnly.FromDateTime(start), Time = TimeOnly.FromDateTime(start) }));
+        await site.Service<TvSchedule>().RebuildAsync();
+
+        var browser = site.NewBrowser();
+        (await browser.LogInAsync("viewer", "viewer-pass-1")).Dispose();
+        (await site.NewBrowser().LogInAsync("plain", "plain-pass-1")).Dispose();
+        var player = site.NewPlayer();
+
+        // Nothing is on. The playlist lists rounds of the still clip, each with the letters of the card it shows.
+        var playlist = await player.GetStringAsync($"/stream/{key}/tv.m3u8");
+        var piece = Regex.Match(playlist, @"^0/\d+_([0-9a-f]{12})\.ts$", RegexOptions.Multiline);
+        Assert.True(piece.Success, $"The playlist names no card:\n{playlist}");
+        Assert.Contains(",Coming up next\n", playlist);
+
+        // A round is 160 pictures of the card with silence, in a sound structure. It is made by the server: nothing is downloaded.
+        byte[] withLogo;
+        using (var response = await player.GetAsync($"/stream/{key}/{piece.Value}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("video/mp2t", response.Content.Headers.ContentType!.MediaType);
+            withLogo = await response.Content.ReadAsByteArrayAsync();
+            var stream = TransportStream.Read(withLogo);
+            Assert.Empty(stream.Faults);
+            Assert.Equal(160, stream.Of(0x100).Count());
+            Assert.NotEmpty(stream.Of(0x20A));
+            Assert.Equal([(0x100, 0x1B, (string?)null), (0x20A, 0x0F, null)], stream.Maps.Single().Tracks);
+        }
+        Assert.Equal(0, site.Microsoft.DriveRequests);
+
+        // The viewer who turned the channel logo off gets the same round without the logo, which takes fewer bytes.
+        var withoutLogo = await player.GetByteArrayAsync($"/stream/{plainKey}/{piece.Value}");
+        Assert.Empty(TransportStream.Read(withoutLogo).Faults);
+        Assert.InRange(withoutLogo.Length, 50_000, withLogo.Length - 1_000);
+
+        // A round is only sent under the letters of its card.
+        var number = piece.Value[2..piece.Value.IndexOf('_')];
+        foreach (var address in new[] { $"0/{number}.ts", $"0/{number}_0123456789ab.ts", $"0/{number}_.ts" })
+        {
+            using var refused = await player.GetAsync($"/stream/{key}/{address}");
+            Assert.True(refused.StatusCode == HttpStatusCode.NotFound, $"{address} answered {(int)refused.StatusCode}");
+        }
+
+        // The plain stream starts with the card too.
+        using (var plainStream = await player.GetAsync($"/stream/{key}/tv.ts", HttpCompletionOption.ResponseHeadersRead))
+        {
+            Assert.Equal(HttpStatusCode.OK, plainStream.StatusCode);
+            await using var body = await plainStream.Content.ReadAsStreamAsync();
+            var buffer = new byte[188 * 400];
+            await body.ReadExactlyAsync(buffer);
+            var stream = TransportStream.Read(buffer);
+            Assert.Equal([(0x100, 0x1B, (string?)null), (0x20A, 0x0F, null)], stream.Maps[0].Tracks);
+            Assert.NotEmpty(stream.Of(0x100));
+        }
+
+        // The player in the browser is told the same: nothing is on, and what comes next.
+        var tv = await browser.Http.GetFromJsonAsync<JsonElement>("/api/tv");
+        Assert.Equal(JsonValueKind.Null, tv.GetProperty("current").ValueKind);
+        Assert.Equal("A Show S01E03 · The pilot", tv.GetProperty("next").GetProperty("title").GetString());
+        var coming = Assert.Single(tv.GetProperty("upcoming").EnumerateArray());
+        Assert.Equal(("A Show", "S01E03 · The pilot"), (coming.GetProperty("title").GetString(), coming.GetProperty("detail").GetString()));
+        Assert.InRange((coming.GetProperty("start").GetDateTime().ToUniversalTime() - DateTime.UtcNow).TotalMinutes, 58, 60);
+
+        // The admin sees the card on the channel page.
+        var admin = site.NewBrowser();
+        (await admin.LogInAsync("admin", Site.AdminPassword)).Dispose();
+        var page = await admin.Http.GetStringAsync("/admin/channel");
+        Assert.Contains("Between two programmes", page);
+        Assert.Contains("This is the card as it is right now.", page);
+        var picture = Convert.FromBase64String(Regex.Match(page, "src=\"data:image/png;base64,([A-Za-z0-9+/=]+)\"").Groups[1].Value);
+        Assert.Equal([0x89, (byte)'P', (byte)'N', (byte)'G'], picture[..4]);
+    }
+}
+
+/// <summary>While nothing is planned, the channel has no card to show.</summary>
+public class NothingPlannedSiteTests(Site site) : IClassFixture<Site>
+{
+    [DatabaseFact]
+    public async Task With_nothing_planned_stream_links_show_the_built_in_picture_and_the_admin_sees_an_example_of_the_card()
+    {
+        var viewer = Seed.User("viewer", "viewer-pass-1");
+        await site.Database.ChangeAsync(db => db.Users.Add(viewer));
+        var key = (await site.Service<Accounts>().ChangeStreamKeyAsync(viewer.Id))!.StreamKey!;
+        var browser = site.NewBrowser();
+        (await browser.LogInAsync("viewer", "viewer-pass-1")).Dispose();
+        var player = site.NewPlayer();
+
+        var playlist = await player.GetStringAsync($"/stream/{key}/tv.m3u8");
+        var piece = Regex.Match(playlist, @"^0/\d+\.ts$", RegexOptions.Multiline);
+        Assert.True(piece.Success, $"The playlist has no round of the still clip:\n{playlist}");
+        Assert.DoesNotContain("_", playlist.Replace("#EXT-X-", ""));
+        var stream = TransportStream.Read(await player.GetByteArrayAsync($"/stream/{key}/{piece.Value}"));
+        Assert.Empty(stream.Faults);
+        Assert.Equal(160, stream.Of(0x100).Count());
+
+        var tv = await browser.Http.GetFromJsonAsync<JsonElement>("/api/tv");
+        Assert.Equal(JsonValueKind.Null, tv.GetProperty("current").ValueKind);
+        Assert.Equal(JsonValueKind.Null, tv.GetProperty("next").ValueKind);
+        Assert.Equal(0, tv.GetProperty("upcoming").GetArrayLength());
+
+        var admin = site.NewBrowser();
+        (await admin.LogInAsync("admin", Site.AdminPassword)).Dispose();
+        var page = await admin.Http.GetStringAsync("/admin/channel");
+        Assert.Contains("the programmes on this card are made up", page);
+        Assert.Contains("src=\"data:image/png;base64,", page);
+    }
+}
+
 /// <summary>The storage page with an app that is registered for "My organization only", which is what Microsoft's form offers first.</summary>
 public class OneOrganizationSiteTests(Site site) : IClassFixture<Site>
 {

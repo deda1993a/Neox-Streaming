@@ -142,8 +142,19 @@ try {
         $response = Invoke-WebRequest "$address$page" -WebSession $session -SkipHttpErrorCheck
         if ($response.StatusCode -ne 200) { throw "$page gave $($response.StatusCode).`n$(Read-End $log)" }
     }
+    # The card that stream links show between two programmes. The server draws it with a library that lies beside the program.
+    $channel = (Invoke-WebRequest "$address/admin/channel" -WebSession $session).Content
+    if ($channel -notmatch 'src="data:image/png;base64,([A-Za-z0-9+/=]+)"') {
+        throw "The server did not draw the card that says which programmes come next.`n$(Read-End $log)"
+    }
+    $card = [Convert]::FromBase64String($Matches[1])
+    Assert-Equal 'The start of the card picture on the channel page' ([BitConverter]::ToString($card[0..7])) '89-50-4E-47-0D-0A-1A-0A'
+    if ($card.Length -lt 10000) { throw "The card picture on the channel page has only $($card.Length) bytes." }
+    foreach ($licence in 'DejaVu-fonts.txt', 'SkiaSharp.txt', 'SkiaSharp-third-party.txt') {
+        if (-not (Test-Path (Join-Path $server "licenses/$licence"))) { throw "The server package lacks licenses/$licence." }
+    }
     Stop-Started
-    "The server started from its package, the first user logged in, and $($pages.Count) pages and files opened."
+    "The server started from its package, the first user logged in, $($pages.Count) pages and files opened, and it drew the card that says what comes next."
 
     # ---- The command --------------------------------------------------------------------------
     # The names have letters that Windows gets wrong when a program reads them in the wrong code page.

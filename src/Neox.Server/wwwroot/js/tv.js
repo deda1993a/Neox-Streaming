@@ -20,6 +20,7 @@ const clock = date => {
     }
 };
 let current = null;
+let listed = null; // While nothing is on: the programmes that the player names as coming next.
 let ahead = 0; // How far the server's clock is ahead of this device's, in milliseconds.
 let timer = 0;
 
@@ -39,6 +40,31 @@ const when = date => {
     return today ? `at ${clock(then)}` : `on ${day(then, { weekday: 'long' })} at ${clock(then)}`;
 };
 
+// "8:00 PM", with the short name of the day in front when that is not today.
+const shortWhen = date => {
+    const then = new Date(date);
+    return day(then) === day(new Date(Date.now() + ahead)) ? clock(then) : `${day(then, { weekday: 'short' })} ${clock(then)}`;
+};
+
+// What the player shows while nothing is on: the programmes that come next, as on the card that stream links get.
+function comingUp(programmes) {
+    if (!programmes.length)
+        return 'Nothing is on right now.';
+    const list = document.createElement('ol');
+    for (const programme of programmes) {
+        const name = document.createElement('span');
+        name.append(Object.assign(document.createElement('strong'), { textContent: programme.title }));
+        if (programme.detail)
+            name.append(Object.assign(document.createElement('small'), { textContent: programme.detail }));
+        const row = document.createElement('li');
+        row.append(Object.assign(document.createElement('time'), { dateTime: programme.start, textContent: programme.when }), name);
+        list.append(row);
+    }
+    const card = Object.assign(document.createElement('div'), { className: 'coming-up' });
+    card.append(Object.assign(document.createElement('h2'), { textContent: 'Coming up next' }), list);
+    return card;
+}
+
 // Where the programme is right now, in seconds from its start.
 const livePosition = () => (Date.now() + ahead - Date.parse(current.start)) / 1000;
 
@@ -56,12 +82,20 @@ async function refresh() {
     }
     ahead = Date.parse(state.serverTime) - Date.now();
 
-    if (state.current?.id !== current?.id) {
-        current = state.current;
-        if (current)
+    if (state.current) {
+        if (state.current.id !== current?.id) {
+            current = state.current;
             player.load(current.mediaId, { startAt: livePosition() });
-        else
-            player.showMessage(state.next ? `Nothing is on right now. ${state.next.title} starts ${when(state.next.start)}.` : 'Nothing is on right now.');
+        }
+        listed = null;
+    } else {
+        // Nothing is on. The player names what comes next, and names it anew when that changes.
+        const coming = (state.upcoming ?? []).map(programme => ({ ...programme, when: shortWhen(programme.start) }));
+        const names = JSON.stringify(coming);
+        if (current || listed !== names)
+            player.showMessage(comingUp(coming));
+        current = null;
+        listed = names;
     }
     title.textContent = current?.title ?? channel;
     times.textContent = current ? `${clock(current.start)} to ${clock(current.end)}${current.isRepeat ? ' · Repeat' : ''}` : '';

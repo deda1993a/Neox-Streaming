@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 using Neox.Server.Data;
 using Neox.Server.Storage;
+using Neox.Server.Streaming;
 using Neox.Server.Tv;
 
 namespace Neox.Server.Services;
@@ -33,8 +34,17 @@ public static class PlaybackApi
 
         api.MapGet("/tv", async (TvSchedule schedule, TimeProvider time, CancellationToken ct) =>
         {
-            var (current, next) = await schedule.NowAsync(ct);
-            return Results.Ok(new { ServerTime = time.GetUtcNow().UtcDateTime, Current = Programme(current), Next = Programme(next) });
+            var now = time.GetUtcNow().UtcDateTime;
+            // What is on, if anything, and the programmes after it: as many as the card between two programmes names.
+            var entries = await schedule.FromAsync(now, Card.MaxEntries + 1, ct);
+            var coming = entries.Where(e => e.Airing.Start > now).Take(Card.MaxEntries).ToList();
+            return Results.Ok(new
+            {
+                ServerTime = now,
+                Current = Programme(entries.FirstOrDefault(e => e.Airing.Start <= now)),
+                Next = Programme(coming.FirstOrDefault()),
+                Upcoming = coming.Select(Coming),
+            });
         });
 
         api.MapGet("/tv/logo", (Logo logo, HttpContext context) =>
@@ -127,6 +137,13 @@ public static class PlaybackApi
             logger.LogWarning("Could not send {File} of {Title}: {Error}", file, media.Title, e.Message);
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
+    }
+
+    /// <summary>A programme as the list of what comes next names it, in the same two lines as the card of stream links.</summary>
+    private static object Coming(GuideEntry entry)
+    {
+        var (title, detail) = Card.Lines(entry);
+        return new { Title = title, Detail = detail, entry.Airing.Start };
     }
 
     private static object? Programme(GuideEntry? entry) => entry is null ? null : new

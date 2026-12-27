@@ -11,11 +11,12 @@ public class StreamPieceTests
     private const long Second = 90000;
     private static readonly byte[] PictureStart = [0, 0, 0, 1, 0x09];
 
-    private static async Task<byte[]> RoundAsync(int index = 0, int? keepMs = null, double? startsAt = null, int mapVersion = 0, bool jump = false)
+    private static async Task<byte[]> RoundAsync(int index = 0, int? keepMs = null, double? startsAt = null, int mapVersion = 0, bool jump = false, StillPicture? picture = null)
     {
         using var buffer = new MemoryStream();
         var writer = PipeWriter.Create(buffer, new StreamPipeWriterOptions(leaveOpen: true));
-        var size = await new Filler().WriteAsync(writer, index, keepMs, startsAt, mapVersion, jump, CancellationToken.None);
+        var filler = new Filler();
+        var size = await filler.WriteAsync(writer, index, keepMs, startsAt, mapVersion, jump, picture is null ? null : filler.Clip(picture), CancellationToken.None);
         await writer.CompleteAsync();
         Assert.Equal(buffer.Length, size);
         return buffer.ToArray();
@@ -120,6 +121,85 @@ public class StreamPieceTests
         Assert.True(stream.Of(VideoPid).First().Jump);
         Assert.True(stream.Of(SoundPid).First().Jump);
         Assert.All(stream.Of(VideoPid).Skip(1), u => Assert.False(u.Jump));
+    }
+
+    /// <summary>A picture as a card has it: a plain ground with some detail on it.</summary>
+    private static StillPicture CardPicture()
+    {
+        var rgba = new byte[1280 * 720 * 4];
+        var noise = new Random(5);
+        for (var y = 0; y < 720; y++)
+        {
+            for (var x = 0; x < 1280; x++)
+            {
+                var detail = x is >= 224 and < 700 && y is >= 300 and < 340;
+                var at = (y * 1280 + x) * 4;
+                (rgba[at], rgba[at + 1], rgba[at + 2], rgba[at + 3]) = detail
+                    ? ((byte)noise.Next(256), (byte)noise.Next(256), (byte)noise.Next(256), (byte)255)
+                    : ((byte)15, (byte)18, (byte)24, (byte)255);
+            }
+        }
+        return StillPicture.FromRgba(rgba, 1280, 720);
+    }
+
+    [Fact]
+    public async Task A_round_that_shows_a_card_is_built_like_a_round_with_the_built_in_picture()
+    {
+        var card = TransportStream.Read(await RoundAsync(picture: CardPicture()));
+        var builtIn = TransportStream.Read(await RoundAsync());
+
+        Assert.Empty(card.Faults);
+        Assert.Equal(builtIn.Maps.Single().Tracks, card.Maps.Single().Tracks);
+        Assert.Equal(VideoPid, card.ClockPid);
+        // 160 pictures at the same times, and the same silence, byte for byte.
+        Assert.Equal(160, card.Count(VideoPid, PictureStart));
+        Assert.Equal(builtIn.Of(VideoPid).Select(u => (u.ShowTime, u.DecodeTime)), card.Of(VideoPid).Select(u => (u.ShowTime, u.DecodeTime)));
+        Assert.Equal(builtIn.Clocks, card.Clocks);
+        Assert.Equal(builtIn.Payload[SoundPid].ToArray(), card.Payload[SoundPid].ToArray());
+        Assert.All(card.PacketsPerPid.Values, count => Assert.Equal(0, count % 16));
+    }
+
+    [Fact]
+    public async Task Rounds_that_show_a_card_join_up_and_can_be_cut_off_like_the_others()
+    {
+        var picture = CardPicture();
+
+        var joined = TransportStream.Read([.. await RoundAsync(3, picture: picture), .. await RoundAsync(4, picture: picture)]);
+        Assert.Empty(joined.Faults);
+        var pictures = joined.Of(VideoPid).ToList();
+        Assert.Equal(320, pictures.Count);
+        Assert.Equal(11 * Second + 3 * 576000, pictures[0].ShowTime);
+        Assert.All(pictures.Zip(pictures.Skip(1)), pair => Assert.Equal(3600, pair.Second.ShowTime - pair.First.ShowTime));
+
+        var cut = TransportStream.Read(await RoundAsync(keepMs: 2500, picture: picture));
+        Assert.Empty(cut.Faults);
+        Assert.Equal(63, cut.Of(VideoPid).Count());
+        Assert.Equal(118, cut.Count(SoundPid, [0xFF, 0xF1, 0x4C, 0x80]));
+        Assert.All(cut.PacketsPerPid.Values, count => Assert.Equal(0, count % 16));
+    }
+
+    [FfmpegFact]
+    public async Task A_player_shows_the_card_exactly_as_it_was_drawn_in_every_picture_of_its_rounds()
+    {
+        var picture = CardPicture();
+        var folder = Directory.CreateTempSubdirectory("neox-card-").FullName;
+        try
+        {
+            // Two rounds as the plain stream sends them, the second one cut short.
+            var file = Path.Combine(folder, "rounds.ts");
+            await File.WriteAllBytesAsync(file, [.. await RoundAsync(0, startsAt: 0, picture: picture), .. await RoundAsync(1, keepMs: 2000, startsAt: 6.4, picture: picture)]);
+
+            // ffmpeg decodes every picture and gives a checksum of what it shows.
+            var expected = Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData([.. picture.Light, .. picture.Blue, .. picture.Red]));
+            var shown = await Tools.PicturesAsync(file);
+            Assert.Equal(160 + 50, shown.Count);
+            Assert.All(shown, checksum => Assert.Equal(expected, checksum));
+            Assert.Equal(["video h264", "audio aac"], await Tools.TracksAsync(file));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
     }
 
     [Fact]
