@@ -9,6 +9,14 @@
     {
         <p class="error" role="alert">The name or the password is wrong.</p>
     }
+    @if (Model.FirstPasswordInLog)
+    {
+        <p class="notice">
+            First time here? The name is <code>admin</code>. The server made up the password when it started and wrote it
+            into its log, which is the window that the server runs in. Look there for the line
+            <q>Created the first user</q>.
+        </p>
+    }
     <label>Name <input name="name" value="@Model.Name" autocomplete="username" required autofocus></label>
     <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
     <button>Log in</button>

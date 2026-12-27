@@ -8,10 +8,27 @@ public sealed record OneDriveOptions
     /// <summary>Application (client) id of the app registration in Microsoft Entra.</summary>
     public string ClientId { get; init; } = "";
 
-    /// <summary>"common", "consumers", "organizations" or a tenant id.</summary>
+    /// <summary>
+    /// Whose accounts sign in: "common" for any, "consumers" for personal ones, "organizations" for work or school
+    /// ones, or the Directory (tenant) ID of one organization. An app that is registered for
+    /// "My organization only" needs the last one: Microsoft refuses it at the other three.
+    /// </summary>
     public string Tenant { get; init; } = "common";
     public string Authority { get; init; } = "https://login.microsoftonline.com";
     public string GraphUrl { get; init; } = "https://graph.microsoft.com/v1.0";
+
+    /// <summary>
+    /// What a person entered for <see cref="Tenant"/>, as it goes into Microsoft's address. Null when it can be
+    /// none of the three words, no Directory (tenant) ID and no domain name of an organization.
+    /// </summary>
+    public static string? ReadTenant(string? entered)
+    {
+        var tenant = (entered ?? "").Trim().ToLowerInvariant();
+        return tenant.Length is > 0 and < 254 && tenant.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-') ? tenant : null;
+    }
+
+    /// <summary>The tenant is the Directory (tenant) ID or the domain of one organization, not one of the three words.</summary>
+    public static bool IsOneOrganization(string tenant) => tenant is not ("common" or "consumers" or "organizations");
 }
 
 /// <summary>Keeps the refresh token between runs.</summary>
@@ -47,11 +64,13 @@ public sealed class OneDriveAuth(HttpClient http, Func<OneDriveOptions> options,
     {
         if (string.IsNullOrWhiteSpace(options().ClientId))
             throw new InvalidOperationException("Enter the client id of your Microsoft app registration first.");
+        if (OneDriveOptions.ReadTenant(options().Tenant) is null)
+            throw new InvalidOperationException("Enter the Directory (tenant) ID of your Microsoft app registration first. It is on the overview page of the registration.");
         using var response = await http.PostAsync(Url("devicecode"), Form(("scope", scope)), ct);
         if (!response.IsSuccessStatusCode)
         {
             var error = await response.Content.ReadFromJsonAsync<TokenResponse>(ct);
-            throw new InvalidOperationException(error?.Description ?? "Microsoft refused the sign-in request.");
+            throw new InvalidOperationException(WithAdvice(error?.Description ?? "Microsoft refused the sign-in request."));
         }
         return (await response.Content.ReadFromJsonAsync<DeviceCode>(ct))!;
     }
@@ -79,7 +98,7 @@ public sealed class OneDriveAuth(HttpClient http, Func<OneDriveOptions> options,
                     interval += TimeSpan.FromSeconds(5);
                     break;
                 default:
-                    throw new InvalidOperationException(token.Description ?? token.Error);
+                    throw new InvalidOperationException(WithAdvice(token.Description ?? token.Error));
             }
         }
         throw new InvalidOperationException("The code expired before anyone signed in. Start again for a new one.");
@@ -135,7 +154,29 @@ public sealed class OneDriveAuth(HttpClient http, Func<OneDriveOptions> options,
         return (await response.Content.ReadFromJsonAsync<TokenResponse>(ct))!;
     }
 
-    private string Url(string action) => $"{options().Authority}/{options().Tenant}/oauth2/v2.0/{action}";
+    /// <summary>
+    /// Puts what to change in front of the answers that Microsoft gives when the app registration and the
+    /// settings here don't fit. Microsoft's own words say what it missed, not where to set it.
+    /// </summary>
+    public static string WithAdvice(string microsoftSays)
+    {
+        bool Is(string number) => microsoftSays.StartsWith(number, StringComparison.Ordinal);
+        var advice = microsoftSays switch
+        {
+            _ when Is("AADSTS50059") || Is("AADSTS50194") =>
+                "The app registration is for one organization only. Choose the account type \"My organization only\" and enter the Directory (tenant) ID " +
+                "from the overview page of the registration, or change the registration's supported account types to \"Any Entra ID Tenant\".",
+            _ when Is("AADSTS7000218") =>
+                "Set \"Allow public client flows\" to Yes in the app registration, under Authentication, and connect again.",
+            _ when Is("AADSTS700016") =>
+                "Microsoft does not know this client id for accounts of that type. Check the client id, and that the account type here fits " +
+                "the supported account types of the app registration.",
+            _ => null,
+        };
+        return advice is null ? microsoftSays : $"{advice} Microsoft's answer: {microsoftSays}";
+    }
+
+    private string Url(string action) => $"{options().Authority}/{options().Tenant.Trim()}/oauth2/v2.0/{action}";
 
     private FormUrlEncodedContent Form(params (string Key, string Value)[] fields) =>
         new(fields.Append(("client_id", options().ClientId.Trim()))

@@ -28,12 +28,32 @@ How the parts work together:
 3. A viewer plays a title or the TV channel. The browser asks the server for one chunk after the other,
    the server fetches each from OneDrive, and the player joins them without a break.
 
+## Ready-to-run builds
+
+`tools/package.sh` makes four packages in `dist/`. They bring .NET along, so the computer that runs them
+needs no .NET. The script makes the packages for both systems wherever it runs.
+
+| Package | What is in it |
+| --- | --- |
+| `neox-server-win-x64.zip`, `neox-server-linux-x64.tar.gz` | The server, and a start script that holds its settings |
+| `neox-chunker-win-x64.zip`, `neox-chunker-linux-x64.tar.gz` | The window app `Neox.Chunker` and the command `neox-chunk` |
+
+Each package has a `START-HERE.txt` with the few steps it needs. The server still needs PostgreSQL, and
+the chunker still needs ffmpeg. The programs are not signed, so Windows asks before it runs one for the
+first time: choose **More info**, then **Run anyway**.
+
+On GitHub, the **Packages** workflow makes the four packages for every pull request and every change of
+`main`, and then uses them on a Windows and on a Linux machine the way `START-HERE.txt` says: it starts
+the server and logs in, cuts a video, and opens the window app. The packages of a run can be downloaded
+from the run's page, under Artifacts. The check itself is `packaging/try-packages.ps1`, which also runs
+by hand with PowerShell 7.
+
 ## What you need
 
-- .NET 10 SDK
+- .NET 10 SDK, to build it or to run it from the source. The ready-to-run builds need no .NET.
 - PostgreSQL. It was built and tested with version 16.
-- ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built and tested
-  with ffmpeg 6.1. The server does not need ffmpeg.
+- ffmpeg and ffprobe for the chunker, on the PATH or beside the chunker program. It was built with
+  ffmpeg 6.1, and its tests pass with ffmpeg 8.0 and 9.1 as well. The server does not need ffmpeg.
 - A Microsoft account with OneDrive, and a free app registration with Microsoft (below).
   To try things out without OneDrive, the server can also read the chunks from a folder of its own.
 
@@ -57,8 +77,24 @@ export ASPNETCORE_URLS="http://0.0.0.0:5080"
 dotnet run -c Release
 ```
 
-On Windows set the same three values with `$env:Name = "value"` in PowerShell, or put the connection
-string into `appsettings.json`.
+On Windows set the same three values with `$env:Name = "value"` in PowerShell before `dotnet run`.
+
+To start it from Visual Studio, give it the database setting in one of these two places:
+
+- Run `setx ConnectionStrings__Neox "Host=localhost;Database=neox;Username=neox;Password=choose-a-password"`
+  once in a terminal, and start Visual Studio again. Windows keeps the value for your account.
+- Or add `;Password=choose-a-password` to the line `"Neox"` under `"ConnectionStrings"` in
+  `src/Neox.Server/appsettings.json`. That file is part of the repository, so take care not to commit
+  your password.
+
+The variable wins over the file. The file comes without a password, so a server that gets neither stops
+with "could not open its database", and the lines under that say what PostgreSQL answered, which setting
+was in use and where it comes from.
+
+Then open the address in a browser and log in as `admin`. With `Admin__Password` set, that is the password.
+Without it the server makes one up on its first start and writes it once into its log, which is the window
+it runs in: `Created the first user. Log in as "admin" with the password … and change it.` Until somebody
+has logged in, the login page says where to look, too.
 
 | Setting | What it does |
 | --- | --- |
@@ -67,8 +103,9 @@ string into `appsettings.json`.
 | `DataFolder` | Where the server keeps chunks for a while, the channel logo and its keys. Default: `data` beside the program |
 | `ASPNETCORE_URLS` | The address the server listens on |
 
-To install it somewhere, `dotnet publish src/Neox.Server -c Release -o /opt/neox` and start
-`dotnet Neox.Server.dll` in that folder.
+To install it somewhere, use the ready-to-run package, or `dotnet publish src/Neox.Server -c Release -o /opt/neox`
+and start `dotnet /opt/neox/Neox.Server.dll`. A published server keeps its settings, its pages and its data
+folder beside the program, wherever it is started from.
 
 On the very first start the server's log shows one failed database command that reads from
 `__EFMigrationsHistory`. It is harmless: the server looks for a table that it then creates. The warning
@@ -84,7 +121,7 @@ You need it once, and the server and the chunker use the same one.
 1. Open the [Microsoft Entra admin center](https://entra.microsoft.com) and go to
    **Entra ID**, **App registrations**, **New registration**.
 2. Give it a name. Under **Supported account types** choose
-   **Any Entra ID Tenant + Personal Microsoft accounts** (or **Personal accounts only**). Select **Register**.
+   **Any Entra ID Tenant + Personal Microsoft accounts**, which fits every kind of account. Select **Register**.
 3. Copy the **Application (client) ID** from the overview page. That is the client id that the server and the chunker ask for.
 4. Under **Manage**, **Authentication**, set **Allow public client flows** to **Yes** and save.
    (It is under "Advanced settings". Both apps sign in with a code that you enter on a Microsoft page, and that needs this switch.)
@@ -92,6 +129,19 @@ You need it once, and the server and the chunker use the same one.
 No redirect address, no secret and no API permission has to be added. When you sign in, the server asks
 for permission to read your files (`Files.Read`) and the chunker for permission to read and write them
 (`Files.ReadWrite`).
+
+The server and the chunker also ask for the **account type**. It has to fit what the app is registered for,
+because Microsoft has a sign-in address for each:
+
+| Supported account types of the app | Account type in the server and the chunker |
+| --- | --- |
+| Any Entra ID Tenant + Personal Microsoft accounts | Any Microsoft account |
+| Personal accounts only | Personal accounts only |
+| Any Entra ID Tenant | Work or school accounts only |
+| My organization only | My organization only, with the **Directory (tenant) ID** from the overview page |
+
+An app for "My organization only" that signs in with another account type gets the answer `AADSTS50059`
+from Microsoft, "No tenant-identifying information found".
 
 If Microsoft says that apps can no longer be created outside a directory, your Microsoft account has no
 directory yet. Creating a free Azure account gives it one.
@@ -105,7 +155,7 @@ as they were in December 2026. Microsoft renames things there from time to time.
 
 Log in as `admin` and open **Admin**, **Storage**.
 
-- Enter the client id, choose the account type you registered, and name the OneDrive folder that holds
+- Enter the client id, choose the account type that fits the app registration, and name the OneDrive folder that holds
   the titles (default `Neox`). Save, then **Connect OneDrive**: the page shows a code and a Microsoft
   address. Open it, enter the code and sign in with the account that holds the videos.
 - Or choose **A folder on this server** and name a folder that the chunker wrote into.
@@ -151,10 +201,14 @@ neox-chunk "My Show S01E02.mkv" "My Film (2019).mkv" --out chunks
 neox-chunk "My Film (2019).mkv" --out chunks --upload --client-id 00000000-0000-0000-0000-000000000000
 ```
 
-`dotnet publish src/Neox.Chunker.Cli -c Release -o chunker` makes the `neox-chunk` program. To hand the
-window app to somebody without .NET:
-`dotnet publish src/Neox.Chunker -c Release -r win-x64 --self-contained -o chunker`
-(or `linux-x64`, `osx-arm64`), and put `ffmpeg` and `ffprobe` into that folder.
+The chunker signs in with the same client id and the same account type as the server. The window app
+has both under **OneDrive**. The command takes the account type as `--tenant`: `common` for any Microsoft
+account, which it uses when nothing is given, `consumers` for personal accounts, `organizations` for work
+or school accounts, or the Directory (tenant) ID of an app for "My organization only". It remembers both.
+
+The ready-to-run chunker package holds both programs for a computer without .NET, for Windows and for
+Linux. For another system, `dotnet publish src/Neox.Chunker -c Release -r osx-arm64 --self-contained -o chunker`
+makes the window app by hand. That was not tried.
 
 What the chunker does with a file:
 
@@ -271,14 +325,16 @@ Graph addresses.
 
 ```sh
 dotnet build Neox.slnx
-dotnet test                                                              # 126 tests, 32 more need a database
-NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 158
+dotnet test                                                              # 145 tests, 35 more need a database
+NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 180
 node --test tests/js/*.test.mjs                                          # 8 tests of the subtitle pictures
 ```
 
 - `NEOX_TEST_DB` names a PostgreSQL server and a role that may create databases. Each test class makes
   its own database and drops it afterwards.
 - Tests that need ffmpeg are skipped where it is not installed. The subtitle tests need Node 20 or later.
+- On GitHub, the **Tests** workflow runs all of them on a Linux and on a Windows machine, for every pull
+  request and every change of `main`.
 - OneDrive is tested against a stand-in that was built from Microsoft's documentation and runs inside the tests.
 - The window app is built with Avalonia, which sends build statistics unless `AVALONIA_TELEMETRY_OPTOUT=1` is set.
 - `dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/Neox.Server` adds a database change.
@@ -289,6 +345,7 @@ node --test tests/js/*.test.mjs                                          # 8 tes
 
 Checked with the automated tests and by hand:
 
+- The automated tests pass on Linux and on Windows, with ffmpeg 6.1, 8.0 and 9.1.
 - The chunks hold the source's compressed pictures and sound byte for byte, for H.264, MPEG-2 and several
   sound formats. The player's own decoder gives the same pictures as ffmpeg, bit for bit, for MPEG-2 and VC-1.
 - Titles and the TV channel play in headless Chromium without a gap between chunks, with jumps, sound
@@ -298,7 +355,11 @@ Checked with the automated tests and by hand:
 - Logging out stops the stream link and all downloads, nothing is downloaded while nobody is logged in,
   and every download is in the log.
 - OneDrive sign-in, download and upload, including expired sign-ins, errors and interrupted uploads,
-  against the stand-in.
+  against the stand-in. That includes an app for one organization, which the stand-in refuses at the
+  other sign-in addresses with Microsoft's `AADSTS50059`.
+- The ready-to-run packages, on a Linux and on a Windows machine of GitHub (Windows Server 2025 with
+  ffmpeg 9.1): the server started from its start script on an empty database, the first user logged in
+  and the pages opened, the command cut a video, and the window app opened its window.
 
 Not checked, because it was not possible here:
 
@@ -311,9 +372,26 @@ Not checked, because it was not possible here:
 - **HD VC-1 speed** in the player, and long runs with many viewers at once.
 - The OneDrive sign-in and upload **inside the window app**. The same code ran through the tests, and the
   window app cut videos on a test screen.
+- **The window app on Windows, by a person.** The check on GitHub only sees that it opens its window.
+  Nobody has looked at it there or cut a video with it. The command, which shares the cutting, did cut
+  one on Windows.
 
 ## If something does not work
 
+- **The server stops right after its start with "could not open its database"**: the lines under that say
+  why. `No password has been provided` means that the setting in use has no password, which is how
+  `appsettings.json` comes. The server was then started without the variables of
+  [Start it](#2-start-it), or the program of a ready-to-run package without its start script.
+- **Connect OneDrive, or the chunker's sign-in, answers with a number that starts with `AADSTS`**: that is
+  Microsoft's answer. For the ones that a new app registration usually gets, the server and the chunker put
+  what to change in front of it. `AADSTS50059` and `AADSTS50194` mean that the app is registered for
+  "My organization only": choose that account type and enter the Directory (tenant) ID.
+  `AADSTS7000218` means that **Allow public client flows** is not set to Yes. `AADSTS700016` means that
+  the client id is wrong, or that the account type does not fit the app registration.
+- **Nobody knows the password of `admin`**: it is in the log of the very first start. Another admin can
+  give `admin` a new one on the Users page. Without one, stop the server, run `delete from "Users";` in its
+  database and start it again: it then makes the first user anew and writes a new password. That removes
+  all users and nothing else.
 - **A title shows "This browser can't play … video"**: the browser has no decoder for it. HEVC, for
   example, only plays where the device supports it. The stream link is the way around it on a TV.
 - **The library search finds nothing**: it only works while you are logged in, and it skips folders

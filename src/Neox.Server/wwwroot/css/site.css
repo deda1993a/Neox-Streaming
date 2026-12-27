@@ -64,6 +64,8 @@ legend { color: var(--muted); font-size: 0.9rem; padding: 0; }
 .card h1, .card h2 { margin-top: 0; }
 .card.narrow { max-width: 24rem; margin: 4rem auto; }
 details.card > summary { cursor: pointer; font-weight: 600; }
+/* The ID of the organization is only asked for when the account type needs it. */
+form:has(select[name="tenant"] option:not([value="directory"]):checked) .for-directory { display: none; }
 .notice, .error { padding: 0.6rem 0.9rem; border-radius: 8px; max-width: 46rem; }
 .notice { background: color-mix(in srgb, var(--ok) 18%, transparent); }
 .error { background: color-mix(in srgb, var(--danger) 18%, transparent); }

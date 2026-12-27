@@ -22,6 +22,13 @@ public sealed class Accounts(IDbContextFactory<NeoxDb> factory, IMemoryCache cac
     private const string LoginClaim = "login";
     private static readonly PasswordHasher<User> Hasher = new();
     private static readonly string DecoyHash = Hasher.HashPassword(null!, Guid.NewGuid().ToString());
+    private volatile bool _firstPasswordInLog;
+
+    /// <summary>
+    /// This run of the server made the first user and wrote the password into its log, and nobody has logged in since.
+    /// The login page then says where that password is.
+    /// </summary>
+    public bool FirstPasswordInLog => _firstPasswordInLog;
 
     /// <summary>Preferences and rights of a user, at most a few seconds old.</summary>
     public async Task<User?> GetAsync(int id) => await cache.GetOrCreateAsync($"user:{id}", async item =>
@@ -66,7 +73,10 @@ public sealed class Accounts(IDbContextFactory<NeoxDb> factory, IMemoryCache cac
         var user = await db.Users.FirstOrDefaultAsync(u => u.Name.ToLower() == name.Trim().ToLower());
         // The password is always checked, so the answer takes as long for a name that doesn't exist.
         var result = Hasher.VerifyHashedPassword(user!, user?.PasswordHash ?? DecoyHash, password);
-        return user is null || result == PasswordVerificationResult.Failed ? null : await StartLoginAsync(user);
+        if (user is null || result == PasswordVerificationResult.Failed)
+            return null;
+        _firstPasswordInLog = false;
+        return await StartLoginAsync(user);
     }
 
     /// <summary>Starts a login for a user who has proven who they are.</summary>
@@ -144,7 +154,9 @@ public sealed class Accounts(IDbContextFactory<NeoxDb> factory, IMemoryCache cac
         SetPassword(admin, password!);
         db.Users.Add(admin);
         await db.SaveChangesAsync();
-        if (generated)
-            logger.LogWarning("Created the first user. Log in as \"admin\" with the password {Password} and change it.", password);
+        if (!generated)
+            return;
+        logger.LogWarning("Created the first user. Log in as \"admin\" with the password {Password} and change it.", password);
+        _firstPasswordInLog = true;
     }
 }

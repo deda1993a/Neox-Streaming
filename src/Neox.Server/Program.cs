@@ -11,7 +11,13 @@ using Neox.Server.Streaming;
 using Neox.Server.Tv;
 using Neox.Shared;
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    // A published server has its pages and settings beside the program. It uses that folder
+    // wherever it is started from: a shortcut, a scheduled task or a service start it elsewhere.
+    ContentRootPath = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot")) ? AppContext.BaseDirectory : null,
+});
 var dataFolder = Path.GetFullPath(builder.Configuration["DataFolder"] ?? "data", builder.Environment.ContentRootPath);
 Directory.CreateDirectory(dataFolder);
 
@@ -88,8 +94,19 @@ services.AddRateLimiter(limiter =>
 
 var app = builder.Build();
 
-await using (var db = await app.Services.GetRequiredService<IDbContextFactory<NeoxDb>>().CreateDbContextAsync())
+try
+{
+    await using var db = await app.Services.GetRequiredService<IDbContextFactory<NeoxDb>>().CreateDbContextAsync();
     await db.Database.MigrateAsync();
+}
+catch (Exception error) when (DatabaseHelp.Explain(error, app.Configuration, AppContext.BaseDirectory) is { } help)
+{
+    // The usual trouble of a first start gets a message that says what to change and where, not a stack trace.
+    app.Logger.LogCritical("{Help}", help);
+    await app.DisposeAsync(); // The log writes its lines from a queue. This empties it before the program ends.
+    Environment.ExitCode = 1;
+    return;
+}
 await app.Services.GetRequiredService<Accounts>().CreateFirstAdminAsync(app.Configuration["Admin:Password"], app.Logger);
 await app.Services.GetRequiredService<Logins>().LoadAsync();
 
