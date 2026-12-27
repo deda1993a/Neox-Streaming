@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
 # Uses the ready-to-run packages of this system the way their START-HERE.txt says: starts the server
 # with its start script and logs in, cuts a video with the command, and opens the window app.
+# Before that it starts the server without the start script, which has to end with a plain message.
 #
 #   pwsh packaging/try-packages.ps1 <folder with the packages> -DatabasePassword <password>
 #
@@ -36,6 +37,34 @@ function Stop-Started {
     $started.Clear()
 }
 
+# Starts the server from another folder, as a shortcut would do it. What it writes goes into a file.
+function Start-Server([string] $file, [string] $log) {
+    $start = @{
+        WorkingDirectory = [IO.Path]::GetTempPath()
+        RedirectStandardInput = $nothing
+        RedirectStandardOutput = $log
+        RedirectStandardError = "$log.errors"
+        PassThru = $true
+    }
+    $process = $file.EndsWith('.bat') `
+        ? (Start-Process cmd.exe -ArgumentList '/c', "`"$file`"" @start) `
+        : (Start-Process $file @start)
+    $null = $process.Handle # Without this, Windows forgets the exit code of a program that has ended.
+    $started.Add($process)
+    $process
+}
+
+# Waits until the server takes requests. False means that it has ended instead.
+function Wait-Server([Diagnostics.Process] $process, [string] $log) {
+    $deadline = (Get-Date).AddSeconds(120)
+    while (-not (Select-String -Path $log -Pattern 'Now listening' -Quiet -ErrorAction Ignore)) {
+        if ($process.HasExited) { return $false }
+        if ((Get-Date) -gt $deadline) { throw "The server neither started nor ended.`n$(Read-End $log)`n$(Read-End "$log.errors")" }
+        Start-Sleep -Milliseconds 500
+    }
+    $true
+}
+
 try {
     New-Item -ItemType Directory $work | Out-Null
     foreach ($name in "neox-server-$system", "neox-chunker-$system") {
@@ -53,44 +82,59 @@ try {
     # ---- The server ---------------------------------------------------------------------------
     $server = Join-Path $work "neox-server-$system"
     $script = Join-Path $server ($IsWindows ? 'start-server.bat' : 'start-server.sh')
+    $nothing = (New-Item (Join-Path $work 'nothing')).FullName
+
+    # Started on its own, the program has no password for the database. It has to end by itself and say
+    # what is missing and where to put it. Where PostgreSQL asks local users for no password, it starts.
+    $alone = Join-Path $work 'server-alone.log'
+    $kept = $env:ConnectionStrings__Neox, $env:PGPASSWORD
+    $env:ConnectionStrings__Neox = $env:PGPASSWORD = $null
+    try {
+        $process = Start-Server (Join-Path $server "Neox.Server$exe") $alone
+    } finally {
+        $env:ConnectionStrings__Neox, $env:PGPASSWORD = $kept
+    }
+    if (Wait-Server $process $alone) {
+        Stop-Started
+        'This PostgreSQL lets the user in without a password, so the server started without its start script as well.'
+    } else {
+        $process.WaitForExit()
+        $said = Get-Content $alone -Raw
+        $expected = 'The server could not open its database, so it stops.', 'The setting has no password.',
+            'appsettings.json', "$(Split-Path $script -Leaf) in the folder of the program"
+        foreach ($part in $expected) {
+            if (-not "$said".Contains($part)) {
+                throw "Started without its start script, the server did not say '$part'.`n$(Read-End $alone)`n$(Read-End "$alone.errors")"
+            }
+        }
+        Assert-Equal 'The exit code of the server that has no database password' $process.ExitCode 1
+        $started.Clear()
+        'Started without its start script, the server ended and said that the database password is missing and where to put it.'
+    }
+
     $settings = Get-Content $script -Raw
     if (-not $settings.Contains('choose-a-password')) { throw 'The start script has no place for the database password.' }
     Set-Content $script $settings.Replace('choose-a-password', $DatabasePassword) -NoNewline
 
-    # It is started from another folder, as a shortcut would do it.
     $log = Join-Path $work 'server.log'
-    $errors = Join-Path $work 'server-errors.log'
-    $nothing = (New-Item (Join-Path $work 'nothing')).FullName
-    $start = @{
-        WorkingDirectory = [IO.Path]::GetTempPath()
-        RedirectStandardInput = $nothing
-        RedirectStandardOutput = $log
-        RedirectStandardError = $errors
-        PassThru = $true
-    }
-    $process = $IsWindows `
-        ? (Start-Process cmd.exe -ArgumentList '/c', "`"$script`"" @start) `
-        : (Start-Process $script @start)
-    $started.Add($process)
-    $deadline = (Get-Date).AddSeconds(120)
-    while (-not (Select-String -Path $log -Pattern 'Now listening' -Quiet -ErrorAction Ignore)) {
-        if ($process.HasExited -or (Get-Date) -gt $deadline) {
-            throw "The server did not start.`n$(Read-End $log)`n$(Read-End $errors)"
-        }
-        Start-Sleep -Milliseconds 500
-    }
+    $process = Start-Server $script $log
+    if (-not (Wait-Server $process $log)) { throw "The server did not start.`n$(Read-End $log)`n$(Read-End "$log.errors")" }
     if (-not (Test-Path (Join-Path $server 'data'))) { throw 'The server did not make its data folder beside the program.' }
-    if ((Get-Content $log -Raw) -notmatch 'with the password (\S+) and change it') {
+    $firstStart = (Get-Content $log -Raw) -match 'with the password (\S+) and change it'
+    if (-not $firstStart -and (Get-Content $alone -Raw) -notmatch 'with the password (\S+) and change it') {
         throw "The server did not show the password of the first user.`n$(Read-End $log)"
     }
     $adminPassword = $Matches[1]
 
     $address = 'http://127.0.0.1:5080'
     $login = Invoke-WebRequest "$address/login" -SessionVariable session
+    $hint = 'Created the first user'
+    if ($firstStart -and -not $login.Content.Contains($hint)) { throw 'The login page does not say where the password of the first user is.' }
     if ($login.Content -notmatch 'name="__RequestVerificationToken" type="hidden" value="([^"]+)"') { throw 'The login page has no form.' }
     $form = @{ __RequestVerificationToken = $Matches[1]; name = 'admin'; password = $adminPassword }
     $front = Invoke-WebRequest "$address/login" -Method Post -Body $form -WebSession $session
     if ($front.Content -notmatch 'href="/admin"') { throw 'Logging in as admin with the password that the server showed did not work.' }
+    if ((Invoke-WebRequest "$address/login").Content.Contains($hint)) { throw 'The login page still tells about the first password after the first login.' }
     $pages = '/', '/tv', '/guide', '/settings', '/admin', '/admin/storage', '/admin/library', '/admin/channel',
         '/admin/schedule', '/admin/users', '/admin/downloads',
         '/css/site.css', '/js/player.js', '/lib/hls/hls.min.js', '/lib/softdec/softdec.wasm'

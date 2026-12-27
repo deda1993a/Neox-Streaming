@@ -20,8 +20,16 @@ This folder holds the whole server. .NET does not have to be installed.
             the first line that starts with "set", save, and double-click the file.
    Linux:   do the same in start-server.sh, then run   ./start-server.sh
 
+   Always start the server with that file. The program itself, Neox.Server,
+   does not know your database password: started on its own, it stops and
+   says that the password is missing. Whenever the server stops with
+   "could not open its database", the lines under that say what PostgreSQL
+   answered and which setting to change.
+
    The first start makes a user called "admin" and shows its password once,
-   in the window of the server. Write it down and change it after logging in.
+   in the window of the server, in the line that begins with
+   "Created the first user". Write it down and change it after logging in.
+   Until somebody has logged in, the login page says where to look, too.
    The same first start also shows one failed database command about
    "__EFMigrationsHistory" and a warning about keys. Both are expected.
 

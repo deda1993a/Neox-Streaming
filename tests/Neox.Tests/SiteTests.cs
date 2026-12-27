@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Neox.Server.Data;
 using Neox.Server.Services;
 using Neox.Server.Storage;
@@ -59,6 +60,8 @@ public class SiteAccessTests(Site site) : IClassFixture<Site>
         var browser = site.NewBrowser();
         using var login = await browser.Http.GetAsync("/login");
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        // The first user got its password from a setting here, so the page has no word about a password in the log.
+        Assert.DoesNotContain("Created the first user", await login.Content.ReadAsStringAsync());
         using var style = await browser.Http.GetAsync("/css/site.css");
         Assert.Equal(HttpStatusCode.OK, style.StatusCode);
         using var nothing = await browser.Http.GetAsync("/no-such-page");
@@ -507,6 +510,37 @@ public class StreamLinkSiteTests(Site site) : IClassFixture<Site>
             Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
 
         Task<List<DownloadLog>> LogAsync() => site.Database.ReadAsync(db => db.Downloads.ToListAsync());
+    }
+}
+
+/// <summary>A server that gets no password for its first user, so it makes one up and writes it into its log.</summary>
+public sealed class FirstStartSite : Site
+{
+    public LogLines Written { get; } = new();
+
+    protected override string? FirstPassword => null;
+    protected override ILoggerProvider Log => Written;
+}
+
+public class FirstStartSiteTests(FirstStartSite site) : IClassFixture<FirstStartSite>
+{
+    private const string Hint = "Created the first user";
+
+    [DatabaseFact]
+    public async Task The_login_page_says_where_the_first_password_is_until_somebody_logs_in()
+    {
+        var browser = site.NewBrowser();
+        Assert.Contains(Hint, await browser.Http.GetStringAsync("/login"));
+
+        var line = Assert.Single(site.Written.Lines, written => written.StartsWith(Hint));
+        var password = Regex.Match(line, "Log in as \"admin\" with the password (\\S+) and change it").Groups[1].Value;
+        Assert.Equal(14, password.Length);
+        using var wrong = await browser.LogInAsync("admin", password + "x");
+        Assert.Contains(Hint, await wrong.Content.ReadAsStringAsync());
+
+        using var login = await browser.LogInAsync("admin", password);
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        Assert.DoesNotContain(Hint, await site.NewBrowser().Http.GetStringAsync("/login"));
     }
 }
 

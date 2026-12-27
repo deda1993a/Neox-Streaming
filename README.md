@@ -77,8 +77,24 @@ export ASPNETCORE_URLS="http://0.0.0.0:5080"
 dotnet run -c Release
 ```
 
-On Windows set the same three values with `$env:Name = "value"` in PowerShell, or put the connection
-string into `appsettings.json`.
+On Windows set the same three values with `$env:Name = "value"` in PowerShell before `dotnet run`.
+
+To start it from Visual Studio, give it the database setting in one of these two places:
+
+- Run `setx ConnectionStrings__Neox "Host=localhost;Database=neox;Username=neox;Password=choose-a-password"`
+  once in a terminal, and start Visual Studio again. Windows keeps the value for your account.
+- Or add `;Password=choose-a-password` to the line `"Neox"` under `"ConnectionStrings"` in
+  `src/Neox.Server/appsettings.json`. That file is part of the repository, so take care not to commit
+  your password.
+
+The variable wins over the file. The file comes without a password, so a server that gets neither stops
+with "could not open its database", and the lines under that say what PostgreSQL answered, which setting
+was in use and where it comes from.
+
+Then open the address in a browser and log in as `admin`. With `Admin__Password` set, that is the password.
+Without it the server makes one up on its first start and writes it once into its log, which is the window
+it runs in: `Created the first user. Log in as "admin" with the password … and change it.` Until somebody
+has logged in, the login page says where to look, too.
 
 | Setting | What it does |
 | --- | --- |
@@ -291,8 +307,8 @@ Graph addresses.
 
 ```sh
 dotnet build Neox.slnx
-dotnet test                                                              # 127 tests, 32 more need a database
-NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 159
+dotnet test                                                              # 134 tests, 34 more need a database
+NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 168
 node --test tests/js/*.test.mjs                                          # 8 tests of the subtitle pictures
 ```
 
@@ -343,6 +359,14 @@ Not checked, because it was not possible here:
 
 ## If something does not work
 
+- **The server stops right after its start with "could not open its database"**: the lines under that say
+  why. `No password has been provided` means that the setting in use has no password, which is how
+  `appsettings.json` comes. The server was then started without the variables of
+  [Start it](#2-start-it), or the program of a ready-to-run package without its start script.
+- **Nobody knows the password of `admin`**: it is in the log of the very first start. Another admin can
+  give `admin` a new one on the Users page. Without one, stop the server, run `delete from "Users";` in its
+  database and start it again: it then makes the first user anew and writes a new password. That removes
+  all users and nothing else.
 - **A title shows "This browser can't play … video"**: the browser has no decoder for it. HEVC, for
   example, only plays where the device supports it. The stream link is the way around it on a TV.
 - **The library search finds nothing**: it only works while you are logged in, and it skips folders

@@ -23,6 +23,12 @@ public class Site : IAsyncLifetime
     /// <summary>Set before the first use to run the server on a clock that the test moves.</summary>
     protected virtual TimeProvider? Clock => null;
 
+    /// <summary>The password of the first user. With null the server makes one up and writes it into its log, as it does without the setting.</summary>
+    protected virtual string? FirstPassword => AdminPassword;
+
+    /// <summary>Set to read what the server writes into its log.</summary>
+    protected virtual ILoggerProvider? Log => null;
+
     public WebApplicationFactory<Program> App => _app ?? throw new InvalidOperationException("The site needs PostgreSQL. Set NEOX_TEST_DB.");
 
     public T Service<T>() where T : notnull => App.Services.GetRequiredService<T>();
@@ -38,10 +44,16 @@ public class Site : IAsyncLifetime
         {
             builder.UseSetting("ConnectionStrings:Neox", Database.ConnectionString);
             builder.UseSetting("DataFolder", DataFolder);
-            builder.UseSetting("Admin:Password", AdminPassword);
+            if (FirstPassword is { } password)
+                builder.UseSetting("Admin:Password", password);
             builder.UseSetting("OneDrive:Authority", Microsoft.Authority);
             builder.UseSetting("OneDrive:GraphUrl", Microsoft.GraphUrl);
-            builder.ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Warning));
+            builder.ConfigureLogging(logging =>
+            {
+                logging.SetMinimumLevel(LogLevel.Warning);
+                if (Log is { } log)
+                    logging.AddProvider(log);
+            });
             if (Clock is { } clock)
                 builder.ConfigureServices(services => services.AddSingleton(clock));
         });

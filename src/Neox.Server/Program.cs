@@ -94,8 +94,19 @@ services.AddRateLimiter(limiter =>
 
 var app = builder.Build();
 
-await using (var db = await app.Services.GetRequiredService<IDbContextFactory<NeoxDb>>().CreateDbContextAsync())
+try
+{
+    await using var db = await app.Services.GetRequiredService<IDbContextFactory<NeoxDb>>().CreateDbContextAsync();
     await db.Database.MigrateAsync();
+}
+catch (Exception error) when (DatabaseHelp.Explain(error, app.Configuration, AppContext.BaseDirectory) is { } help)
+{
+    // The usual trouble of a first start gets a message that says what to change and where, not a stack trace.
+    app.Logger.LogCritical("{Help}", help);
+    await app.DisposeAsync(); // The log writes its lines from a queue. This empties it before the program ends.
+    Environment.ExitCode = 1;
+    return;
+}
 await app.Services.GetRequiredService<Accounts>().CreateFirstAdminAsync(app.Configuration["Admin:Password"], app.Logger);
 await app.Services.GetRequiredService<Logins>().LoadAsync();
 
