@@ -33,6 +33,8 @@ public partial class MainWindow : Window
         UploadBox.IsChecked = _settings.Upload;
         RemoteBox.Text = _settings.RemoteFolder;
         ClientBox.Text = _settings.ClientId;
+        AccountBox.SelectedIndex = Array.IndexOf(AccountTypes, _settings.Tenant) is >= 0 and var known ? known : AccountTypes.Length;
+        DirectoryBox.Text = OneDriveOptions.IsOneOrganization(_settings.Tenant) ? _settings.Tenant : "";
         DeleteBox.IsChecked = _settings.DeleteAfterUpload;
 
         Jobs.CollectionChanged += (_, _) => EmptyText.IsVisible = Jobs.Count == 0;
@@ -48,6 +50,12 @@ public partial class MainWindow : Window
     }
 
     public ObservableCollection<Job> Jobs { get; } = [];
+
+    /// <summary>The account types of the list, as Microsoft's address names them. The last entry of the list has an ID in their place.</summary>
+    private static readonly string[] AccountTypes = ["common", "consumers", "organizations"];
+
+    private void OnAccountChanged(object? sender, SelectionChangedEventArgs e) =>
+        DirectoryBox.IsVisible = AccountBox.SelectedIndex == AccountTypes.Length;
 
     private static string DefaultOutputFolder()
     {
@@ -66,6 +74,10 @@ public partial class MainWindow : Window
         _settings.Upload = UploadBox.IsChecked == true;
         _settings.RemoteFolder = string.IsNullOrWhiteSpace(RemoteBox.Text) ? "Neox" : RemoteBox.Text.Trim();
         _settings.ClientId = ClientBox.Text?.Trim() ?? "";
+        // An app for one organization signs in at that organization's address. Without its ID the sign-in asks for it.
+        _settings.Tenant = AccountBox.SelectedIndex is >= 0 and var known && known < AccountTypes.Length
+            ? AccountTypes[known]
+            : OneDriveOptions.ReadTenant(DirectoryBox.Text) is { } directory && OneDriveOptions.IsOneOrganization(directory) ? directory : "";
         _settings.DeleteAfterUpload = DeleteBox.IsChecked == true;
         try
         {

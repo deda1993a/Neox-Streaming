@@ -16,7 +16,7 @@ public class StorageModel(SettingsStore settings, OneDriveAuth auth, OneDriveCon
 
     public async Task OnGetAsync(CancellationToken ct) => Connected = await auth.IsSignedInAsync(ct);
 
-    public async Task<IActionResult> OnPostAsync(StorageKind kind, string? clientId, string? tenant, string? oneDriveFolder, string? localFolder, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(StorageKind kind, string? clientId, string? tenant, string? directory, string? oneDriveFolder, string? localFolder, CancellationToken ct)
     {
         var folder = (oneDriveFolder ?? "").Trim().Trim('/');
         if (kind == StorageKind.Folder && !Directory.Exists(localFolder))
@@ -24,11 +24,18 @@ public class StorageModel(SettingsStore settings, OneDriveAuth auth, OneDriveCon
             TempData["Error"] = "That folder doesn't exist on this server.";
             return RedirectToPage();
         }
+        // An app for one organization signs in at the address of that organization, which its ID names.
+        var account = tenant is "common" or "consumers" or "organizations" ? tenant : OneDriveOptions.ReadTenant(directory);
+        if (kind == StorageKind.OneDrive && (account is null || tenant == "directory" && !OneDriveOptions.IsOneOrganization(account)))
+        {
+            TempData["Error"] = "Enter the Directory (tenant) ID of your app registration. It is on the overview page of the registration.";
+            return RedirectToPage();
+        }
         await settings.SaveAsync(Storage with
         {
             Kind = kind,
             ClientId = (clientId ?? "").Trim(),
-            Tenant = tenant is "consumers" or "organizations" ? tenant : "common",
+            Tenant = account ?? Storage.Tenant,
             OneDriveFolder = folder.Length > 0 ? folder : Storage.OneDriveFolder,
             LocalFolder = (localFolder ?? "").Trim(),
         }, ct);

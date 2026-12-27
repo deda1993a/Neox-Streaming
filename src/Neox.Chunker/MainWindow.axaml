@@ -71,6 +71,16 @@
             <TextBox Name="RemoteBox" PlaceholderText="OneDrive folder" />
             <TextBox Grid.Column="1" Name="ClientBox" PlaceholderText="Client id of your Microsoft app" />
           </Grid>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <ComboBox Name="AccountBox" HorizontalAlignment="Stretch" SelectionChanged="OnAccountChanged"
+                      ToolTip.Tip="The accounts that your Microsoft app registration is for">
+              <ComboBoxItem Content="Any Microsoft account" />
+              <ComboBoxItem Content="Personal accounts only" />
+              <ComboBoxItem Content="Work or school accounts only" />
+              <ComboBoxItem Content="My organization only" />
+            </ComboBox>
+            <TextBox Grid.Column="1" Name="DirectoryBox" PlaceholderText="Directory (tenant) ID of the app" IsVisible="False" />
+          </Grid>
           <CheckBox Name="DeleteBox" Content="Delete the chunks from this computer after the upload" />
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Name="SignInButton" Content="Sign in to OneDrive" Click="OnSignInClick" />

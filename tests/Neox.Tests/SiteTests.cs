@@ -513,6 +513,56 @@ public class StreamLinkSiteTests(Site site) : IClassFixture<Site>
     }
 }
 
+/// <summary>The storage page with an app that is registered for "My organization only", which is what Microsoft's form offers first.</summary>
+public class OneOrganizationSiteTests(Site site) : IClassFixture<Site>
+{
+    private const string Directory = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+    [DatabaseFact]
+    public async Task An_app_for_one_organization_connects_once_its_directory_ID_is_entered()
+    {
+        site.Microsoft.OnlyDirectory = Directory;
+        var admin = site.NewBrowser();
+        (await admin.LogInAsync("admin", Site.AdminPassword)).Dispose();
+
+        Task SaveAsync(string tenant, string directory) => admin.PostAsync("/admin/storage", "/admin/storage",
+            ("kind", "OneDrive"), ("clientId", FakeMicrosoft.ClientId), ("tenant", tenant), ("directory", directory), ("oneDriveFolder", "Neox"), ("localFolder", ""));
+        async Task<string> ConnectAsync()
+        {
+            (await admin.PostAsync("/admin/storage", "/admin/storage?handler=Connect")).Dispose();
+            return WebUtility.HtmlDecode(await admin.Http.GetStringAsync("/admin/storage"));
+        }
+
+        // With the account type for any organization, Microsoft refuses. The page says what to change.
+        await SaveAsync("organizations", "");
+        var refused = await ConnectAsync();
+        Assert.Contains("The app registration is for one organization only. Choose the account type \"My organization only\" and enter the Directory (tenant) ID", refused);
+        Assert.Contains("AADSTS50059", refused);
+        Assert.Contains("OneDrive is not connected.", refused);
+
+        // That account type needs the ID. Without one nothing is saved.
+        await SaveAsync("directory", " ");
+        var missing = WebUtility.HtmlDecode(await admin.Http.GetStringAsync("/admin/storage"));
+        Assert.Contains("Enter the Directory (tenant) ID of your app registration.", missing);
+        Assert.Equal("organizations", site.Service<SettingsStore>().Get<StorageSettings>().Tenant);
+
+        await SaveAsync("directory", $" {Directory.ToUpperInvariant()} ");
+        Assert.Equal(Directory, site.Service<SettingsStore>().Get<StorageSettings>().Tenant);
+        var saved = await admin.Http.GetStringAsync("/admin/storage");
+        Assert.Matches("<option value=\"directory\" selected(=\"selected\")?>", saved);
+        Assert.Contains($"name=\"directory\" value=\"{Directory}\"", saved);
+
+        Assert.Contains("ABCD2345", await ConnectAsync());
+        site.Microsoft.Approve();
+        await Site.UntilAsync(async () => (await admin.Http.GetStringAsync("/admin/storage")).Contains("OneDrive is connected."), "the storage page says that OneDrive is connected");
+        Assert.Equal(1, site.Microsoft.Count("POST", $"/{Directory}/oauth2/v2.0/devicecode"));
+
+        // One of the three other account types takes the ID out of the settings again.
+        await SaveAsync("common", Directory);
+        Assert.Equal("common", site.Service<SettingsStore>().Get<StorageSettings>().Tenant);
+    }
+}
+
 /// <summary>A server that gets no password for its first user, so it makes one up and writes it into its log.</summary>
 public sealed class FirstStartSite : Site
 {

@@ -66,6 +66,13 @@ public sealed class FakeMicrosoft : IAsyncDisposable
     public Action<SeenRequest>? BeforeRequest { get; set; }
     public int PageSize { get; set; } = 200;
     public int TokenLifetime { get; set; } = 3600;
+
+    /// <summary>
+    /// The Directory (tenant) ID of an app that is registered for "My organization only". Once set, a sign-in is
+    /// only taken at the address of that organization. At the addresses for any organization it gets the answer
+    /// that Microsoft gives such an app.
+    /// </summary>
+    public string? OnlyDirectory { get; set; }
     public string? LastScope { get; private set; }
 
     /// <summary>Requests that fetched a file's bytes from a download address.</summary>
@@ -190,6 +197,15 @@ public sealed class FakeMicrosoft : IAsyncDisposable
         if (form["client_id"] != ClientId)
         {
             await SignInErrorAsync(context, "unauthorized_client", $"AADSTS700016: Application with identifier '{form["client_id"]}' was not found in the directory.");
+            return;
+        }
+        var tenant = context.Request.Path.Value!.Trim('/').Split('/')[0];
+        if (OnlyDirectory is { } directory && tenant != directory)
+        {
+            await SignInErrorAsync(context, "invalid_request", tenant is "common" or "consumers" or "organizations"
+                ? "AADSTS50059: No tenant-identifying information found in either the request or implied by any provided credentials. " +
+                  "Trace ID: 00000000-0000-0000-0000-000000000000 Correlation ID: 00000000-0000-0000-0000-000000000000 Timestamp: 2026-12-27 00:00:00Z"
+                : $"AADSTS90002: Tenant '{tenant}' not found. Check to make sure you have the correct tenant ID and are signing into the correct cloud.");
             return;
         }
         lock (_lock)

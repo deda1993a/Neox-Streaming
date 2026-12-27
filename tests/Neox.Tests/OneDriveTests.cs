@@ -28,8 +28,9 @@ public abstract class OneDriveTestBase : IAsyncLifetime
     protected MemoryTokenStore Store { get; } = new();
     protected HttpClient Http { get; } = new(OneDriveClient.CreateHandler());
     protected string ClientId { get; set; } = FakeMicrosoft.ClientId;
+    protected string Tenant { get; set; } = "common";
 
-    protected OneDriveOptions Options => new() { ClientId = ClientId, Authority = Microsoft.Authority, GraphUrl = Microsoft.GraphUrl };
+    protected OneDriveOptions Options => new() { ClientId = ClientId, Tenant = Tenant, Authority = Microsoft.Authority, GraphUrl = Microsoft.GraphUrl };
 
     protected OneDriveAuth Auth(string scope = OneDriveAuth.ReadScope) => new(Http, () => Options, Store, scope);
 
@@ -112,6 +113,72 @@ public class OneDriveSignInTests : OneDriveTestBase
         ClientId = "not-registered";
         var wrong = await Assert.ThrowsAsync<InvalidOperationException>(() => Auth().StartSignInAsync());
         Assert.Contains("AADSTS700016", wrong.Message);
+    }
+
+    [Fact]
+    public async Task An_app_for_one_organization_signs_in_at_the_address_of_that_organization()
+    {
+        const string directory = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        Microsoft.OnlyDirectory = directory;
+
+        // At the address for any organization Microsoft refuses such an app. Its words don't say what to change.
+        Tenant = "organizations";
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Auth().StartSignInAsync());
+        Assert.StartsWith("The app registration is for one organization only. Choose the account type \"My organization only\" and enter the Directory (tenant) ID", refused.Message);
+        Assert.Contains("Microsoft's answer: AADSTS50059: No tenant-identifying information found", refused.Message);
+
+        Tenant = directory;
+        var auth = Auth();
+        var code = await auth.StartSignInAsync();
+        Microsoft.Approve();
+        await auth.CompleteSignInAsync(code);
+
+        Assert.NotNull(Store.Token);
+        Assert.Equal(1, Microsoft.Count("POST", $"/{directory}/oauth2/v2.0/devicecode"));
+        Assert.True(Microsoft.Count("POST", $"/{directory}/oauth2/v2.0/token") >= 1);
+        // The later requests for a fresh access token go to the same address.
+        Microsoft.ExpireAccessTokens();
+        await Auth().GetAccessTokenAsync(forceRefresh: true, default);
+        Assert.Equal(0, Microsoft.Count("POST", "/common/oauth2/v2.0/token"));
+    }
+
+    [Fact]
+    public async Task The_one_organization_setting_needs_an_ID_before_anything_is_asked_of_Microsoft()
+    {
+        foreach (var entered in new[] { "", "  ", "https://login.microsoftonline.com/common", "an id with spaces" })
+        {
+            Tenant = entered;
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Auth().StartSignInAsync());
+            Assert.StartsWith("Enter the Directory (tenant) ID of your Microsoft app registration first.", error.Message);
+        }
+        Assert.Empty(Microsoft.Requests);
+    }
+
+    [Theory]
+    [InlineData("common", "common")]
+    [InlineData(" Organizations ", "organizations")]
+    [InlineData("0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D", "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d")]
+    [InlineData("contoso.onmicrosoft.com", "contoso.onmicrosoft.com")]
+    [InlineData("", null)]
+    [InlineData("two words", null)]
+    [InlineData("contoso.com/evil", null)]
+    [InlineData("id?x=1", null)]
+    public void What_is_entered_for_the_accounts_becomes_a_part_of_Microsofts_address_or_nothing(string entered, string? expected) =>
+        Assert.Equal(expected, OneDriveOptions.ReadTenant(entered));
+
+    [Fact]
+    public void Advice_comes_before_the_answers_that_a_new_app_registration_usually_gets()
+    {
+        Assert.StartsWith("Set \"Allow public client flows\" to Yes in the app registration",
+            OneDriveAuth.WithAdvice("AADSTS7000218: The request body must contain the following parameter: 'client_assertion' or 'client_secret'."));
+        Assert.StartsWith("The app registration is for one organization only.",
+            OneDriveAuth.WithAdvice("AADSTS50194: Application 'x'(neox) is not configured as a multi-tenant application."));
+        Assert.StartsWith("Microsoft does not know this client id",
+            OneDriveAuth.WithAdvice("AADSTS700016: Application with identifier 'x' was not found in the directory 'y'."));
+
+        // Anything else stays as Microsoft said it.
+        const string declined = "AADSTS70018: The user declined the sign-in.";
+        Assert.Equal(declined, OneDriveAuth.WithAdvice(declined));
     }
 
     [Fact]

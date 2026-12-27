@@ -121,7 +121,7 @@ You need it once, and the server and the chunker use the same one.
 1. Open the [Microsoft Entra admin center](https://entra.microsoft.com) and go to
    **Entra ID**, **App registrations**, **New registration**.
 2. Give it a name. Under **Supported account types** choose
-   **Any Entra ID Tenant + Personal Microsoft accounts** (or **Personal accounts only**). Select **Register**.
+   **Any Entra ID Tenant + Personal Microsoft accounts**, which fits every kind of account. Select **Register**.
 3. Copy the **Application (client) ID** from the overview page. That is the client id that the server and the chunker ask for.
 4. Under **Manage**, **Authentication**, set **Allow public client flows** to **Yes** and save.
    (It is under "Advanced settings". Both apps sign in with a code that you enter on a Microsoft page, and that needs this switch.)
@@ -129,6 +129,19 @@ You need it once, and the server and the chunker use the same one.
 No redirect address, no secret and no API permission has to be added. When you sign in, the server asks
 for permission to read your files (`Files.Read`) and the chunker for permission to read and write them
 (`Files.ReadWrite`).
+
+The server and the chunker also ask for the **account type**. It has to fit what the app is registered for,
+because Microsoft has a sign-in address for each:
+
+| Supported account types of the app | Account type in the server and the chunker |
+| --- | --- |
+| Any Entra ID Tenant + Personal Microsoft accounts | Any Microsoft account |
+| Personal accounts only | Personal accounts only |
+| Any Entra ID Tenant | Work or school accounts only |
+| My organization only | My organization only, with the **Directory (tenant) ID** from the overview page |
+
+An app for "My organization only" that signs in with another account type gets the answer `AADSTS50059`
+from Microsoft, "No tenant-identifying information found".
 
 If Microsoft says that apps can no longer be created outside a directory, your Microsoft account has no
 directory yet. Creating a free Azure account gives it one.
@@ -142,7 +155,7 @@ as they were in December 2026. Microsoft renames things there from time to time.
 
 Log in as `admin` and open **Admin**, **Storage**.
 
-- Enter the client id, choose the account type you registered, and name the OneDrive folder that holds
+- Enter the client id, choose the account type that fits the app registration, and name the OneDrive folder that holds
   the titles (default `Neox`). Save, then **Connect OneDrive**: the page shows a code and a Microsoft
   address. Open it, enter the code and sign in with the account that holds the videos.
 - Or choose **A folder on this server** and name a folder that the chunker wrote into.
@@ -187,6 +200,11 @@ sign in with a code, and uploads every title after cutting it.
 neox-chunk "My Show S01E02.mkv" "My Film (2019).mkv" --out chunks
 neox-chunk "My Film (2019).mkv" --out chunks --upload --client-id 00000000-0000-0000-0000-000000000000
 ```
+
+The chunker signs in with the same client id and the same account type as the server. The window app
+has both under **OneDrive**. The command takes the account type as `--tenant`: `common` for any Microsoft
+account, which it uses when nothing is given, `consumers` for personal accounts, `organizations` for work
+or school accounts, or the Directory (tenant) ID of an app for "My organization only". It remembers both.
 
 The ready-to-run chunker package holds both programs for a computer without .NET, for Windows and for
 Linux. For another system, `dotnet publish src/Neox.Chunker -c Release -r osx-arm64 --self-contained -o chunker`
@@ -307,8 +325,8 @@ Graph addresses.
 
 ```sh
 dotnet build Neox.slnx
-dotnet test                                                              # 134 tests, 34 more need a database
-NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 168
+dotnet test                                                              # 145 tests, 35 more need a database
+NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 180
 node --test tests/js/*.test.mjs                                          # 8 tests of the subtitle pictures
 ```
 
@@ -337,7 +355,8 @@ Checked with the automated tests and by hand:
 - Logging out stops the stream link and all downloads, nothing is downloaded while nobody is logged in,
   and every download is in the log.
 - OneDrive sign-in, download and upload, including expired sign-ins, errors and interrupted uploads,
-  against the stand-in.
+  against the stand-in. That includes an app for one organization, which the stand-in refuses at the
+  other sign-in addresses with Microsoft's `AADSTS50059`.
 - The ready-to-run packages, on a Linux and on a Windows machine of GitHub (Windows Server 2025 with
   ffmpeg 9.1): the server started from its start script on an empty database, the first user logged in
   and the pages opened, the command cut a video, and the window app opened its window.
@@ -363,6 +382,12 @@ Not checked, because it was not possible here:
   why. `No password has been provided` means that the setting in use has no password, which is how
   `appsettings.json` comes. The server was then started without the variables of
   [Start it](#2-start-it), or the program of a ready-to-run package without its start script.
+- **Connect OneDrive, or the chunker's sign-in, answers with a number that starts with `AADSTS`**: that is
+  Microsoft's answer. For the ones that a new app registration usually gets, the server and the chunker put
+  what to change in front of it. `AADSTS50059` and `AADSTS50194` mean that the app is registered for
+  "My organization only": choose that account type and enter the Directory (tenant) ID.
+  `AADSTS7000218` means that **Allow public client flows** is not set to Yes. `AADSTS700016` means that
+  the client id is wrong, or that the account type does not fit the app registration.
 - **Nobody knows the password of `admin`**: it is in the log of the very first start. Another admin can
   give `admin` a new one on the Users page. Without one, stop the server, run `delete from "Users";` in its
   database and start it again: it then makes the first user anew and writes a new password. That removes

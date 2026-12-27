@@ -1,9 +1,11 @@
 @page "/admin/storage"
+@using Neox.Shared
 @model Neox.Server.Pages.Admin.StorageModel
 @{
     ViewData["Title"] = "Storage";
     var storage = Model.Storage;
     var cache = Model.Cache;
+    var oneOrganization = OneDriveOptions.IsOneOrganization(storage.Tenant);
 }
 @if (Model.Pending is not null)
 {
@@ -28,10 +30,16 @@
                 <option value="common" selected="@(storage.Tenant == "common")">Any Microsoft account</option>
                 <option value="consumers" selected="@(storage.Tenant == "consumers")">Personal accounts only</option>
                 <option value="organizations" selected="@(storage.Tenant == "organizations")">Work or school accounts only</option>
+                <option value="directory" selected="@oneOrganization">My organization only</option>
             </select>
         </label>
         <label>Folder in OneDrive <input name="oneDriveFolder" value="@storage.OneDriveFolder" required></label>
     </div>
+    <label class="for-directory">
+        Directory (tenant) ID
+        <input name="directory" value="@(oneOrganization ? storage.Tenant : "")" placeholder="00000000-0000-0000-0000-000000000000">
+        <small>For an app that is registered for "My organization only". The ID is on the overview page of the app registration.</small>
+    </label>
     <label class="check">
         <input type="radio" name="kind" value="Folder" checked="@(storage.Kind == StorageKind.Folder)">
         <span>A folder on this server <small>For trying things out without OneDrive.</small></span>

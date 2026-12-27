@@ -25,9 +25,10 @@ The first start on Windows
 
 Uploading to OneDrive
 
-   The upload asks for the client id of your Microsoft app registration.
-   README.md beside this file says how to get one, under "Register an app
-   with Microsoft". The first upload shows a code that you enter on a
+   The upload asks for the client id of your Microsoft app registration, and
+   for the account type that the app is registered for. README.md beside this
+   file says how to get one and which account type fits, under "Register an
+   app with Microsoft". The first upload shows a code that you enter on a
    Microsoft page to sign in. After that the chunker stays signed in.
 
 What the chunker makes of a video, and how the server finds it, is described
