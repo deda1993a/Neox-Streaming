@@ -14,26 +14,36 @@ public class LiveChannelTests
     private readonly FakeGuide _guide = new();
     private readonly FakeTitles _titles = new();
     private readonly LiveChannel _channel;
+    private readonly LiveChannel _withCards;
+    private ChannelSettings _settings = new() { Name = "Test TV", TimeZone = "UTC" };
 
-    public LiveChannelTests() => _channel = new LiveChannel(_guide, _titles, _time);
+    public LiveChannelTests()
+    {
+        _channel = new LiveChannel(_guide, _titles, _time);
+        _withCards = new LiveChannel(_guide, _titles, _time, () => _settings);
+    }
 
     /// <summary>Puts a title with chunks of the given lengths into the library and on air.</summary>
     private void Air(int mediaId, DateTime start, double[] chunks, string codec = "h264", double? cutAfter = null)
     {
         _titles.Add(mediaId, chunks, codec);
-        var airing = new Airing { Id = 100 + _guide.Entries.Count, MediaId = mediaId, Start = start, SlotStart = start, DurationSeconds = chunks.Sum() };
+        var airing = new Airing
+        {
+            Id = 100 + _guide.Entries.Count, MediaId = mediaId, Start = start, SlotStart = start, DurationSeconds = chunks.Sum(),
+            Media = new Media { Id = mediaId, Key = $"title-{mediaId}", Folder = $"title-{mediaId}", Title = $"Title {mediaId}", ManifestJson = "" },
+        };
         _guide.Entries.Add(new GuideEntry(airing, cutAfter is { } cut ? start.AddSeconds(cut) : airing.End));
     }
 
     private static double[] Chunks(int count, double seconds = 6) => Enumerable.Repeat(seconds, count).ToArray();
 
     /// <summary>Lets the clock run and collects every piece the plain stream is given, in order.</summary>
-    private async Task<List<LivePiece>> PlayAsync(double seconds, double step = 0.5)
+    private async Task<List<LivePiece>> PlayAsync(double seconds, double step = 0.5, LiveChannel? channel = null)
     {
         var pieces = new List<LivePiece>();
         for (var passed = 0.0; passed <= seconds; passed += step, _time.Advance(step))
         {
-            while (await _channel.NextAsync(pieces.Count == 0 ? null : pieces[^1].Sequence, CancellationToken.None) is { } piece)
+            while (await (channel ?? _channel).NextAsync(pieces.Count == 0 ? null : pieces[^1].Sequence, CancellationToken.None) is { } piece)
                 pieces.Add(piece);
         }
         return pieces;
@@ -45,9 +55,9 @@ public class LiveChannelTests
     }
 
     /// <summary>Reads the playlist the way a player does. The times on air come from its date lines.</summary>
-    private async Task<List<Listed>> ListAsync()
+    private async Task<List<Listed>> ListAsync(LiveChannel? channel = null)
     {
-        var text = await _channel.PlaylistAsync(CancellationToken.None);
+        var text = await (channel ?? _channel).PlaylistAsync(CancellationToken.None);
         Assert.NotNull(text);
         var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var sequence = long.Parse(lines.Single(l => l.StartsWith("#EXT-X-MEDIA-SEQUENCE:"))[22..]);
@@ -291,6 +301,175 @@ public class LiveChannelTests
         var listed = await ListAsync();
         Assert.True(listed[0].Break);
         Assert.True(listed[0].Sequence > early[^1].Sequence);
+    }
+
+    [Fact]
+    public async Task Before_a_programme_the_still_clip_shows_the_card_that_names_it_and_after_it_a_card_with_what_is_left()
+    {
+        Air(1, Noon.AddSeconds(40), Chunks(5));
+        Air(2, Noon.AddMinutes(30), Chunks(5));
+
+        var pieces = await PlayAsync(120, channel: _withCards);
+
+        AssertNoGapsOrOverlaps(pieces);
+        var before = pieces.TakeWhile(p => p.MediaId == Filler.MediaId).ToList();
+        Assert.NotEmpty(before);
+        Assert.All(before, p =>
+        {
+            Assert.NotNull(p.Card);
+            Assert.Equal("Test TV", p.Card.Channel);
+            Assert.Equal(["12:00", "12:30"], p.Card.Entries.Select(e => e.When));
+            Assert.Equal(["Title 1", "Title 2"], p.Card.Entries.Select(e => e.Title));
+            Assert.Equal("Coming up next", p.Title);
+            Assert.EndsWith($"_{p.Card.Id}.ts", p.File);
+        });
+        // One card is one run of rounds, which the programme cuts short at its time.
+        Assert.Single(before.Select(p => p.Card!.Id).Distinct());
+        Assert.Equal(Enumerable.Range(before[0].Index, before.Count), before.Select(p => p.Index));
+        Assert.Equal(Noon.AddSeconds(40), before[^1].End);
+
+        var programme = pieces.Where(p => p.MediaId == 1).ToList();
+        Assert.Equal([0, 1, 2, 3, 4], programme.Select(p => p.Index));
+        Assert.All(programme, p => Assert.Null(p.Card));
+
+        // What is over is no longer on the card. Another card is another clip, so the players are told that a new one starts.
+        var after = pieces.Skip(pieces.IndexOf(programme[^1]) + 1).ToList();
+        Assert.NotEmpty(after);
+        Assert.All(after, p => Assert.Equal(["Title 2"], p.Card!.Entries.Select(e => e.Title)));
+        Assert.NotEqual(before[0].Card!.Id, after[0].Card!.Id);
+        Assert.Equal((0, true), (after[0].Index, after[0].Break));
+    }
+
+    [Fact]
+    public async Task A_programme_whose_pictures_end_before_its_time_is_up_is_not_on_the_card_that_follows_it()
+    {
+        // 30 seconds of pictures in a programme that the guide gives 34 seconds, as when the sound of a file is longer than its pictures.
+        Air(1, Noon.AddSeconds(20), Chunks(5), cutAfter: 34);
+        Air(2, Noon.AddMinutes(30), Chunks(5));
+
+        var pieces = await PlayAsync(100, channel: _withCards);
+
+        AssertNoGapsOrOverlaps(pieces);
+        var after = pieces.Skip(pieces.FindLastIndex(p => p.MediaId == 1) + 1).ToList();
+        // The still clip takes over where the pictures end, with a round that ends where the guide ends the programme.
+        Assert.Equal((Filler.MediaId, Noon.AddSeconds(50), 4000), (after[0].MediaId, after[0].Start, after[0].KeepMs));
+        // By the clock the programme is still on then, but the card names only what comes after it, and stays the same.
+        Assert.All(after, p => Assert.Equal([("12:30", "Title 2")], p.Card!.Entries.Select(e => (e.When, e.Title))));
+        Assert.Single(after.Select(p => p.Card!.Id).Distinct());
+        // The times of a round don't follow a round that was cut short, so a new run starts there, and players are told.
+        Assert.Equal((0, true), (after[1].Index, after[1].Break));
+        Assert.Equal(Enumerable.Range(0, after.Count - 1), after.Skip(1).Select(p => p.Index));
+        Assert.All(after.Skip(2), p => Assert.False(p.Break));
+    }
+
+    [Fact]
+    public async Task While_a_programme_waits_for_its_next_piece_the_card_says_that_it_is_on_now()
+    {
+        Air(2, Noon.AddMinutes(30), Chunks(5));
+        var early = await PlayAsync(20, channel: _withCards);
+        Assert.All(early, p => Assert.Equal(["Title 2"], p.Card!.Entries.Select(e => e.Title)));
+
+        // The admin puts a programme on the air that began half a minute ago. A running stream gets it from its next piece on.
+        Air(3, Noon.AddSeconds(-33), Chunks(40));
+        var pieces = await PlayAsync(60, channel: _withCards);
+
+        AssertNoGapsOrOverlaps(pieces);
+        var first = pieces.FindIndex(p => p.MediaId == 3);
+        Assert.True(first > 0);
+        // Until that piece starts, a round of the still clip is cut short, and its card names the programme as on now.
+        var waiting = pieces[first - 1];
+        Assert.Equal(Filler.MediaId, waiting.MediaId);
+        Assert.NotNull(waiting.KeepMs);
+        Assert.InRange((pieces[first].Start - waiting.End).TotalSeconds, 0, 0.001);
+        Assert.Equal([("Now", "Title 3"), ("12:30", "Title 2")], waiting.Card!.Entries.Select(e => (e.When, e.Title)));
+    }
+
+    [Fact]
+    public async Task With_no_programme_coming_the_still_clip_shows_its_built_in_picture()
+    {
+        var pieces = await PlayAsync(30, channel: _withCards);
+
+        Assert.All(pieces, p =>
+        {
+            Assert.Null(p.Card);
+            Assert.Equal("", p.Title);
+            Assert.Matches(@"^0/\d+\.ts$", p.File);
+        });
+    }
+
+    [Fact]
+    public async Task A_card_names_three_programmes_at_most_and_none_that_a_stream_cannot_carry()
+    {
+        Air(1, Noon.AddMinutes(10), Chunks(5), codec: "av1");
+        for (var i = 2; i <= 6; i++)
+            Air(i, Noon.AddMinutes(10 * i), Chunks(5));
+
+        var pieces = await PlayAsync(20, channel: _withCards);
+
+        Assert.All(pieces, p => Assert.Equal(["Title 2", "Title 3", "Title 4"], p.Card!.Entries.Select(e => e.Title)));
+    }
+
+    [Fact]
+    public async Task A_change_to_the_programme_reaches_the_card_as_fast_as_it_reaches_the_stream()
+    {
+        Air(1, Noon.AddMinutes(30), Chunks(5));
+        var first = await PlayAsync(20, channel: _withCards);
+        Assert.All(first, p => Assert.Equal(["Title 1"], p.Card!.Entries.Select(e => e.Title)));
+
+        // The admin puts a programme in front. The rounds that are planned already keep their card.
+        var changed = _time.GetUtcNow().UtcDateTime;
+        Air(2, Noon.AddMinutes(10), Chunks(5));
+        var later = await PlayAsync(60, channel: _withCards);
+
+        var renewed = later.First(p => p.Card!.Entries.Count == 2);
+        Assert.Equal(["Title 2", "Title 1"], renewed.Card!.Entries.Select(e => e.Title));
+        Assert.InRange((renewed.Start - changed).TotalSeconds, 0, LiveChannel.Ahead.TotalSeconds + Filler.Seconds + 1);
+        Assert.Equal((0, true), (renewed.Index, renewed.Break));
+        Assert.All(later.SkipWhile(p => p != renewed), p => Assert.Equal(renewed.Card.Id, p.Card!.Id));
+        AssertNoGapsOrOverlaps(later);
+    }
+
+    [Fact]
+    public async Task A_change_of_the_channel_s_name_or_logo_makes_another_card()
+    {
+        Air(1, Noon.AddMinutes(30), Chunks(5));
+        var first = await PlayAsync(20, channel: _withCards);
+
+        _settings = _settings with { Name = "Other TV", LogoVersion = "abcd1234" };
+        var later = await PlayAsync(60, channel: _withCards);
+
+        Assert.Equal(("Test TV", null), (first[0].Card!.Channel, first[0].Card!.Logo));
+        Assert.Equal(("Other TV", "abcd1234"), (later[^1].Card!.Channel, later[^1].Card!.Logo));
+        Assert.NotEqual(first[0].Card!.Id, later[^1].Card!.Id);
+    }
+
+    [Fact]
+    public async Task A_round_with_a_card_is_fetched_by_the_letters_of_its_card()
+    {
+        Air(1, Noon.AddMinutes(5), Chunks(5));
+        var pieces = await PlayAsync(10, channel: _withCards);
+        var piece = pieces[^1];
+
+        Assert.Same(piece, _withCards.Find(Filler.MediaId, piece.Index, piece.KeepMs, piece.Card!.Id));
+        // Without the letters, or with others, there is no such piece.
+        Assert.Null(_withCards.Find(Filler.MediaId, piece.Index, piece.KeepMs));
+        Assert.Null(_withCards.Find(Filler.MediaId, piece.Index, piece.KeepMs, "0123456789ab"));
+
+        Assert.All(await ListAsync(_withCards), listed => Assert.Matches(@"^0/\d+(-\d+)?_[0-9a-f]{12}\.ts$", listed.File));
+    }
+
+    [Fact]
+    public async Task The_card_for_a_moment_names_what_is_on_then_and_what_follows()
+    {
+        Air(1, Noon.AddMinutes(-5), Chunks(100));
+        Air(2, Noon.AddMinutes(5), Chunks(5));
+
+        var card = await _withCards.CardAsync(Noon, CancellationToken.None);
+
+        Assert.Equal([("Now", "Title 1"), ("12:05", "Title 2")], card!.Entries.Select(e => (e.When, e.Title)));
+        Assert.Null(await _withCards.CardAsync(Noon.AddHours(1), CancellationToken.None));
+        // A channel that was given no settings has no cards.
+        Assert.Null(await _channel.CardAsync(Noon, CancellationToken.None));
     }
 
     private sealed class FakeGuide : IGuide

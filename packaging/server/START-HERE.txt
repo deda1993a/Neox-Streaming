@@ -45,12 +45,23 @@ This folder holds the whole server. .NET does not have to be installed.
    start-server        the script that starts it with your settings
    appsettings.json    further settings
    wwwroot             what the pages need: styles, scripts, the video decoder
+   libSkiaSharp        draws the card that the channel shows between two
+                       programmes (libSkiaSharp.dll on Windows, .so on Linux)
+   licenses            the licences of that library and of the card's font
    data                appears on the first start. It holds chunks that are kept
                        for a while, the channel logo, and the keys that protect
                        the logins and the OneDrive sign-in. Keep it private, and
                        take it along when you move the server.
 
    The other files belong to the program. Leave them where they are.
+
+4. Moving to a newer version
+
+   Stop the server and unpack the new package into a new folder. Copy two
+   things from the old folder into it: your start-server file, which holds
+   your settings, and the folder data. If you changed appsettings.json, copy
+   that too. Then start the server in the new folder. The database stays as
+   it is: the server updates its tables itself.
 
 Connecting OneDrive, adding videos, the TV programme, stream links and running
 the server behind HTTPS are described in README.md beside this file.

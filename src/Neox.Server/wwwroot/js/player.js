@@ -298,7 +298,7 @@ export class Player extends EventTarget {
             this.#clock.currentTime = Math.min(Math.max(time, 0), Math.max(this.duration - 0.25, 0));
     }
 
-    // Shows a text instead of a video, such as "Nothing is on right now".
+    // Shows a text instead of a video, such as "Nothing is on right now". It can also be an element with more in it.
     showMessage(text) {
         this.#unload();
         this.#say(text);
@@ -376,6 +376,9 @@ export class Player extends EventTarget {
         this.#waiting = false;
         this.#message.hidden = true;
         this.#subtitleBox.replaceChildren();
+        // The menus list the tracks of a title, and there is none now.
+        this.#audioMenu.hidden = true;
+        this.#subtitleMenu.hidden = true;
         this.#update();
     }
 
@@ -656,7 +659,7 @@ export class Player extends EventTarget {
     }
 
     #say(text, temporary = false) {
-        this.#message.textContent = text;
+        this.#message.replaceChildren(text);
         this.#message.hidden = false;
         temporary ? this.#message.dataset.temporary = '1' : delete this.#message.dataset.temporary;
         this.#update();

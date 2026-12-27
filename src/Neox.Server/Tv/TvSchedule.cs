@@ -14,6 +14,13 @@ public interface IGuide
 {
     /// <summary>The programmes that are on between two moments, in order.</summary>
     Task<List<GuideEntry>> GuideAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// What is on at a moment, if anything, and the programmes that follow it, in order: at most <paramref name="count"/> in all.
+    /// A programme that another one cuts off before it starts is left out.
+    /// </summary>
+    async Task<List<GuideEntry>> FromAsync(DateTime at, int count, CancellationToken ct = default) =>
+        (await GuideAsync(at, at.AddDays(8), ct)).Where(e => e.End > at && e.End > e.Airing.Start).Take(count).ToList();
 }
 
 /// <summary>Keeps the programme written a week ahead and says what is on.</summary>
@@ -51,6 +58,19 @@ public sealed class TvSchedule(IDbContextFactory<NeoxDb> factory, SettingsStore 
         var next = await Lean(query.Where(a => a.Start > now).OrderBy(a => a.Start).ThenByDescending(a => a.Id).Take(2)).ToListAsync(ct);
         var entries = WithEnds([.. current is null ? [] : new[] { current }, .. next]);
         return (entries.FirstOrDefault(e => e.Airing.Start <= now && e.End > now), entries.FirstOrDefault(e => e.Airing.Start > now));
+    }
+
+    public async Task<List<GuideEntry>> FromAsync(DateTime at, int count, CancellationToken ct = default)
+    {
+        await EnsureAsync(ct);
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var query = db.Airings.AsNoTracking();
+        // The programme that began last, which may still be on, and the ones after it.
+        // One more is read than is asked for: it says when the last of them ends.
+        var began = await Lean(query.Where(a => a.Start <= at).OrderByDescending(a => a.Start).ThenByDescending(a => a.Id)).FirstOrDefaultAsync(ct);
+        var follow = await Lean(query.Where(a => a.Start > at).OrderBy(a => a.Start).ThenBy(a => a.Id).Take(count + 1)).ToListAsync(ct);
+        return WithEnds([.. began is null ? [] : new[] { began }, .. follow])
+            .Where(e => e.End > at && e.End > e.Airing.Start).Take(count).ToList();
     }
 
     public async Task<List<GuideEntry>> GuideAsync(DateTime from, DateTime to, CancellationToken ct = default)

@@ -2,16 +2,28 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Neox.Server.Data;
 using Neox.Server.Services;
+using Neox.Server.Streaming;
 using Neox.Server.Tv;
 
 namespace Neox.Server.Pages.Admin;
 
 [RequestSizeLimit(Logo.MaxBytes + 100_000)]
-public class ChannelModel(SettingsStore settings, Logo logo, TvSchedule schedule) : PageModel
+public class ChannelModel(SettingsStore settings, Logo logo, TvSchedule schedule, LiveChannel live, Cards cards, TimeProvider time) : PageModel
 {
     public ChannelSettings Channel => settings.Get<ChannelSettings>();
 
-    public void OnGet() { }
+    /// <summary>The card that stream links show between two programmes, as a PNG picture. Null when this machine can't draw it.</summary>
+    public byte[]? Card { get; private set; }
+
+    /// <summary>No programme is coming, so the card on the page names made-up ones.</summary>
+    public bool CardIsExample { get; private set; }
+
+    public async Task OnGetAsync(CancellationToken ct)
+    {
+        var card = await live.CardAsync(time.GetUtcNow().UtcDateTime, ct);
+        CardIsExample = card is null;
+        Card = cards.Png(card ?? Streaming.Card.Example(Channel), withLogo: true);
+    }
 
     public async Task<IActionResult> OnPostAsync(string name, string timeZone, CancellationToken ct)
     {

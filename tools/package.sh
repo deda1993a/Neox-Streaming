@@ -18,9 +18,11 @@ export AVALONIA_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 # One program file that holds the app and .NET. The files an app reads at run time stay beside it.
 # The file is not compressed inside: the archive does that, and the program starts faster.
+# The fourth argument says whether the program file also holds the libraries that are not .NET code.
+# It has to unpack those into the user's folder at every first start, so the server keeps them beside it.
 publish() {
     dotnet publish "$root/src/$1" -c Release -r "$2" --self-contained true -o "$3" -v quiet \
-        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract="${4:-true}" \
         -p:DebugType=None -p:DebugSymbols=false
     # Debug files of the drawing libraries, and the settings for a web server that is not used here.
     rm -f "$3"/*.pdb "$3/web.config"
@@ -41,7 +43,7 @@ pack() {
 
 for rid in win-x64 linux-x64; do
     server=neox-server-$rid
-    publish Neox.Server "$rid" "$work/$server"
+    publish Neox.Server "$rid" "$work/$server" false
     cp "$root/packaging/server/START-HERE.txt" "$work/$server/"
     if [ "$rid" = win-x64 ]; then
         cp "$root/packaging/server/start-server.bat" "$work/$server/"

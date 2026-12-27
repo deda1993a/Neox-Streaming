@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Neox.Server.Data;
 using Neox.Server.Services;
 using Neox.Server.Tv;
 
@@ -10,19 +11,23 @@ namespace Neox.Server.Streaming;
 /// <param name="BreaksBefore">How many changes of programme came before this piece.</param>
 /// <param name="KeepMs">Set when the next programme cuts this one off inside the piece: only so many milliseconds are sent.</param>
 /// <param name="Break">The piece doesn't follow on from the one before it, as at a change of programme.</param>
+/// <param name="Card">For a round of the still clip: the card it shows. Null for the built-in picture, and for programmes.</param>
 public sealed record LivePiece(
-    long Sequence, long BreaksBefore, long AiringId, int MediaId, int Index, double Duration, int? KeepMs, DateTime Start, bool Break, string Title)
+    long Sequence, long BreaksBefore, long AiringId, int MediaId, int Index, double Duration, int? KeepMs, DateTime Start, bool Break, string Title,
+    Card? Card = null)
 {
     public DateTime End => Start.AddSeconds(Duration);
-    public string File => KeepMs is { } keep ? $"{MediaId}/{Index}-{keep}.ts" : $"{MediaId}/{Index}.ts";
+    public string File => $"{MediaId}/{Index}{(KeepMs is { } keep ? $"-{keep}" : "")}{(Card is null ? "" : $"_{Card.Id}")}.ts";
 }
 
 /// <summary>
 /// The TV channel as one endless stream for outside players. It follows the programme guide by the clock:
 /// whoever tunes in gets what is on at that moment, and one programme runs on into the next.
 /// While nothing is on, the still clip of <see cref="Filler"/> fills the time, so the stream never runs dry.
+/// It shows the card that says which programmes come next.
 /// </summary>
-public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider time)
+/// <param name="channel">The channel's settings as they are now, for the card. Without it the still clip shows its built-in picture.</param>
+public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider time, Func<ChannelSettings>? channel = null)
 {
     /// <summary>
     /// The playlist ends this many pieces after the one that is on. Players start a live playlist
@@ -55,6 +60,10 @@ public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider t
     private DateTime _advanced;
     private (long Airing, int Index) _last = (0, -1);
     private long _fillerRun;
+    private string? _fillerCard;
+    private Card? _card;
+    private bool _cardIsFresh;
+    private bool _lastIsCut;
     private int _longest = 6;
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -92,10 +101,34 @@ public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider t
     }
 
     /// <summary>A piece that players may fetch right now, or null.</summary>
-    public LivePiece? Find(int mediaId, int index, int? keepMs)
+    /// <param name="card">For a round of the still clip that shows a card: the letters that stand for the card.</param>
+    public LivePiece? Find(int mediaId, int index, int? keepMs, string? card = null)
     {
         lock (_pieces)
-            return _pieces.FirstOrDefault(p => p.MediaId == mediaId && p.Index == index && p.KeepMs == keepMs);
+            return _pieces.FirstOrDefault(p => p.MediaId == mediaId && p.Index == index && p.KeepMs == keepMs && p.Card?.Id == card);
+    }
+
+    /// <summary>
+    /// The card for a moment: the programme that is on then, if any, and the ones after it, as far as a stream can carry them.
+    /// Null when no programme is coming.
+    /// </summary>
+    /// <param name="over">A programme that is left out: it is still on by the clock, but it has sent its last picture.</param>
+    public async Task<Card?> CardAsync(DateTime at, CancellationToken ct, long? over = null)
+    {
+        if (channel is null)
+            return null;
+        var coming = new List<GuideEntry>();
+        // A few more are read than a card names, in case a stream can't carry some of them.
+        foreach (var entry in await schedule.FromAsync(at, Card.MaxEntries + 5, ct))
+        {
+            if (coming.Count == Card.MaxEntries)
+                break;
+            if (entry.Airing.Id == over)
+                continue;
+            if (await library.GetAsync(entry.Airing.MediaId, ct) is { } media && TsPiece.Carries(media.Manifest.Video.CodecName))
+                coming.Add(entry);
+        }
+        return Card.Make(channel(), coming, at);
     }
 
     /// <summary>
@@ -146,6 +179,8 @@ public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider t
             }
             if (_cursor >= horizon)
                 return;
+            // The card is made anew each time pieces are planned, so a change to the programme reaches it as fast as it reaches the stream.
+            _cardIsFresh = false;
 
             // The programmes from here to the horizon that a stream can carry. The rest of the time gets the still clip.
             var programmes = new List<(GuideEntry Entry, MediaEntry Media)>();
@@ -165,7 +200,7 @@ public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider t
                     next++;
                 if (next == programmes.Count)
                 {
-                    AddFiller(DateTime.MaxValue);
+                    await AddFillerAsync(DateTime.MaxValue, ct);
                     continue;
                 }
 
@@ -194,7 +229,9 @@ public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider t
                     first = programme.End;
                 if (first > _cursor + Slack)
                 {
-                    AddFiller(first);
+                    // A programme that waits for its next piece is on now, and the card says so.
+                    // One whose pictures ended before its time in the guide is over: the card names what comes after it.
+                    await AddFillerAsync(first, ct, index < starts.Length - 1 ? null : programme.Airing.Id);
                     continue;
                 }
 
@@ -209,6 +246,8 @@ public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider t
                     var length = starts[index + 1] - starts[index];
                     int? keep = left < length - 0.001 ? (int)Math.Round(left * 1000) : null;
                     Add(programme.Airing.Id, title.Id, index, keep is { } ms ? ms / 1000.0 : length, keep, start, title.Title);
+                    // After a programme other programmes come next than before it.
+                    _cardIsFresh = false;
                 }
                 // Time that is left after the last piece gets the still clip, unless it is too short for a piece.
                 if ((programme.End - _cursor).TotalSeconds < ShortestPiece)
@@ -226,7 +265,8 @@ public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider t
     }
 
     /// <summary>Adds one round of the still clip at the cursor. It is cut short where a programme starts at <paramref name="until"/>.</summary>
-    private void AddFiller(DateTime until)
+    /// <param name="over">A programme that the card leaves out, because it has sent its last picture.</param>
+    private async Task AddFillerAsync(DateTime until, CancellationToken ct, long? over = null)
     {
         var left = until == DateTime.MaxValue ? double.MaxValue : (until - _cursor).TotalSeconds;
         if (left < ShortestPiece)
@@ -234,24 +274,35 @@ public sealed class LiveChannel(IGuide schedule, ITitles library, TimeProvider t
             _cursor = until;
             return;
         }
-        // A run of rounds counts as one programme. A new run starts where a programme came in between.
-        var index = _last.Airing == _fillerRun && _fillerRun < 0 ? _last.Index + 1 : 0;
+        if (!_cardIsFresh)
+        {
+            _card = await CardAsync(_cursor, ct, over);
+            _cardIsFresh = true;
+        }
+        // A run of rounds counts as one programme. A new run starts where a programme came in between,
+        // where the card changes, since another picture is another clip, and after a round that was cut short,
+        // since the times of the next round would not follow it.
+        var index = _last.Airing == _fillerRun && _fillerRun < 0 && _fillerCard == _card?.Id && !_lastIsCut ? _last.Index + 1 : 0;
         if (index == 0)
+        {
             _fillerRun--;
+            _fillerCard = _card?.Id;
+        }
         int? keep = left < Filler.Seconds - 0.001 ? (int)Math.Round(left * 1000) : null;
-        Add(_fillerRun, Filler.MediaId, index, keep is { } ms ? ms / 1000.0 : Filler.Seconds, keep, _cursor, "", index % Filler.Rounds == 0);
+        Add(_fillerRun, Filler.MediaId, index, keep is { } ms ? ms / 1000.0 : Filler.Seconds, keep, _cursor, _card?.Heading ?? "", index % Filler.Rounds == 0, _card);
     }
 
-    private void Add(long airing, int mediaId, int index, double duration, int? keepMs, DateTime start, string title, bool restart = false)
+    private void Add(long airing, int mediaId, int index, double duration, int? keepMs, DateTime start, string title, bool restart = false, Card? card = null)
     {
         var isBreak = restart || _last != (airing, index - 1);
         lock (_pieces)
         {
-            _pieces.Add(new LivePiece(_sequence++, _breaks, airing, mediaId, index, duration, keepMs, start, isBreak, title));
+            _pieces.Add(new LivePiece(_sequence++, _breaks, airing, mediaId, index, duration, keepMs, start, isBreak, title, card));
             if (isBreak)
                 _breaks++;
         }
         _last = (airing, index);
+        _lastIsCut = keepMs is not null;
         _cursor = start.AddSeconds(duration);
     }
 }

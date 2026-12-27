@@ -17,7 +17,7 @@ source file, so what a viewer sees is the original quality.
 | `src/Neox.Chunker.Core` | The cutting and uploading that both chunker apps share |
 | `src/Neox.Shared` | The manifest of a title and the OneDrive client, used by server and chunker |
 | `tools/softdec` | Builds the video decoder that the player runs for DVD and VC-1 video |
-| `tools/filler` | Makes the still picture that a stream link shows while nothing is on |
+| `tools/filler` | Makes the still picture that a stream link shows while nothing is planned |
 | `tests` | The automated tests |
 
 How the parts work together:
@@ -170,6 +170,7 @@ log is kept (default 90 days).
   hidden from the video library, or removed.
 - **Admin**, **Channel**: the channel's name, the time zone of the programme, and the logo
   (PNG, WebP, GIF or JPEG, with corner and opacity). Each viewer can switch the logo off for themselves.
+  The page also shows the card that the channel shows [between two programmes](#between-two-programmes).
 - **Admin**, **TV programme**: add slots. A slot is on certain days of the week, or on one date.
   - A **series slot** has its own time and continues with the next episode at every showing.
   - A **slot for one title** shows a film.
@@ -253,6 +254,24 @@ sound track and subtitle of the source file.
 
 The TV page plays what the guide says is on, at the position it is at right now.
 
+### Between two programmes
+
+When a programme ends before the next one starts, the channel fills the time by saying what comes next:
+up to three programmes with their start times, in the time zone of the programme. A programme of a
+later day has its day in front, and one that is more than six days away its date.
+
+- The player on the TV page writes the list over the picture, under **Coming up next**.
+- A stream link gets a card with the same list: a still picture with silence that lasts exactly until
+  the next programme starts. It also has the channel's name and, for viewers who left the logo on, the
+  logo in its corner. The server draws the card and makes it into video itself. It needs no ffmpeg for
+  that, and the programmes are sent as they are.
+- While nothing is planned at all, both say that nothing is on.
+
+Nothing has to be set up for this. **Admin**, **Channel** shows the card as it is at that moment. The
+card is written in the DejaVu Sans font, which has Latin, Greek and Cyrillic letters. For other writing,
+such as Chinese or Japanese, the server takes a font of its computer, and where that has none, the
+card shows small boxes in place of those letters.
+
 ## Stream links for TVs and other players
 
 A viewer can make a personal stream link under **Settings**. It plays the TV channel in an IPTV app on
@@ -275,8 +294,9 @@ video cost the server and the browser nothing there.
 - The viewer or an admin can make a new link, which ends the old one, or remove it. An admin can switch
   stream links off for everybody under **Admin**, **Users**.
 - What is fetched for a link is in the download log under the user's name, marked as a stream link.
-- Between programmes the link shows a still picture, so players don't give up. A changed programme
-  reaches a running stream after about half a minute.
+- Between programmes the link shows the card with the programmes that come next, so players don't give
+  up. See [Between two programmes](#between-two-programmes). A changed programme reaches a running
+  stream, and that card, after about half a minute.
 - The link carries the picture and up to six sound tracks. Subtitles are on the website only.
 
 The sound setting of the link decides what the player gets:
@@ -288,7 +308,8 @@ The sound setting of the link decides what the player gets:
 | AAC wherever there is a copy | For players that only decode AAC |
 
 Sound that a stream of this kind can't carry (TrueHD, FLAC, Opus and others) is always replaced by its
-AAC copy. Video in AV1 or VP9 is not carried: such a programme shows the still picture on the link.
+AAC copy. Video in AV1 or VP9 is not carried: during such a programme the link shows the card with the
+programmes that come after it.
 
 About Samsung TVs from 2018: Samsung's
 [2018 TV Video Specifications](https://developer.samsung.com/tv/develop/specifications/media-specifications/2018-tv-video-specifications)
@@ -325,8 +346,8 @@ Graph addresses.
 
 ```sh
 dotnet build Neox.slnx
-dotnet test                                                              # 145 tests, 35 more need a database
-NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 180
+dotnet test                                                              # 184 tests, 38 more need a database
+NEOX_TEST_DB="Host=localhost;Username=neox;Password=..." dotnet test     # all 222
 node --test tests/js/*.test.mjs                                          # 8 tests of the subtitle pictures
 ```
 
@@ -339,7 +360,8 @@ node --test tests/js/*.test.mjs                                          # 8 tes
 - The window app is built with Avalonia, which sends build statistics unless `AVALONIA_TELEMETRY_OPTOUT=1` is set.
 - `dotnet tool restore`, then `dotnet ef migrations add <Name> --project src/Neox.Server` adds a database change.
 - `tools/softdec/build.sh` builds `softdec.wasm` again. It needs Emscripten and downloads the FFmpeg source.
-- `tools/filler/make.sh [picture.png]` makes the still picture of the stream links again, from your own picture if you give one.
+- `tools/filler/make.sh [picture.png]` makes the still picture again that stream links show while nothing is planned,
+  from your own picture if you give one. The card between two programmes takes its length and its silence from that clip.
 
 ## What was checked, and what was not
 
@@ -352,6 +374,12 @@ Checked with the automated tests and by hand:
   tracks, text subtitles and picture subtitles. The picture subtitles are drawn the same as ffmpeg draws them.
 - A stream link played a whole run of ten programmes in VLC, and every picture and sound frame of that
   run decoded without an error.
+- The card between two programmes: ffmpeg and OpenH264, two decoders that share no code, show the video
+  that the server makes from a card exactly as the card was drawn, in every picture. On a running
+  server, stream links were recorded through several changes between cards and programmes: in ffmpeg
+  every picture of a card was the same, each card named the right programmes, and no picture at a change
+  was faulty. VLC played the same links and showed the cards, with the logo and without it. Headless
+  Chromium showed the list on the TV page.
 - Logging out stops the stream link and all downloads, nothing is downloaded while nobody is logged in,
   and every download is in the log.
 - OneDrive sign-in, download and upload, including expired sign-ins, errors and interrupted uploads,
@@ -364,6 +392,11 @@ Checked with the automated tests and by hand:
 Not checked, because it was not possible here:
 
 - **A real Samsung TV**, or any other TV. The stream link was only played in VLC and read by ffmpeg.
+  That goes for the card between two programmes as well: it is H.264 video of the simplest kind, which
+  every H.264 decoder has to handle, but no TV has shown it yet.
+- **The card on Windows, by a person.** The tests draw cards there and the check of the packages sees
+  that the packaged server draws one, but nobody has looked at a card that Windows drew. Letters that
+  the card's font lacks were only tried on a Linux machine that has no font for them.
 - **Microsoft's real services.** Sign-in, OneDrive download and upload ran only against the stand-in.
 - **Real discs.** Every test video was made with ffmpeg. ffmpeg can't make VC-1 video, so VC-1 was tested
   with a small clip that was put together by hand around a real VC-1 picture. Subtitles of real DVDs and
@@ -394,6 +427,10 @@ Not checked, because it was not possible here:
   all users and nothing else.
 - **A title shows "This browser can't play … video"**: the browser has no decoder for it. HEVC, for
   example, only plays where the device supports it. The stream link is the way around it on a TV.
+- **Between programmes a stream link says that nothing is on, although programmes are planned**: the
+  server could not draw the card. It says so once in its window, with the reason, and **Admin**,
+  **Channel** says it too. The usual reason is that `libSkiaSharp`, which lies beside the program in a
+  ready-to-run package, is missing or was made for another system. The programmes play all the same.
 - **The library search finds nothing**: it only works while you are logged in, and it skips folders
   without a `manifest.json`, which is what a running upload looks like.
 - **Downloads fail with 401 while the library search still works**: look at Microsoft's service status
@@ -408,4 +445,8 @@ Not checked, because it was not possible here:
   GNU Lesser General Public License 2.1 or later. Its notice and the licence are in
   `src/Neox.Server/wwwroot/lib/softdec`, and `tools/softdec/build.sh` builds it again from the source.
 - The chunker runs the ffmpeg that is installed on the computer. It does not contain it.
+- The card between two programmes is drawn with [SkiaSharp](https://github.com/mono/SkiaSharp) 3.119.4, MIT License,
+  which holds Google's Skia graphics library, and it is written in the
+  [DejaVu Sans](https://dejavu-fonts.github.io) fonts 2.37, which lie in `src/Neox.Server/Streaming/Card`
+  with their licence. A published server has these licences in its folder `licenses`.
 - NuGet packages: Entity Framework Core and Npgsql for the database, Avalonia for the window app, xunit for the tests.
