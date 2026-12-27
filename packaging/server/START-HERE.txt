@@ -55,5 +55,13 @@ This folder holds the whole server. .NET does not have to be installed.
 
    The other files belong to the program. Leave them where they are.
 
+4. Moving to a newer version
+
+   Stop the server and unpack the new package into a new folder. Copy two
+   things from the old folder into it: your start-server file, which holds
+   your settings, and the folder data. If you changed appsettings.json, copy
+   that too. Then start the server in the new folder. The database stays as
+   it is: the server updates its tables itself.
+
 Connecting OneDrive, adding videos, the TV programme, stream links and running
 the server behind HTTPS are described in README.md beside this file.
